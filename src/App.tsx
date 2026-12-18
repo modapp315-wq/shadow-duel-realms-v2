@@ -201,7 +201,7 @@ function makeDeck(prefix: number): DuelCard[] {
   return cards.map((card, index) => ({ ...card, boardId: prefix * 100 + index }))
 }
 
-function CardView({ card, onClick, compact = false }: { card: DuelCard | Card; onClick?: () => void; compact?: boolean }) {
+function CardView({ card, onClick, compact = false, fullSize = false }: { card: DuelCard | Card; onClick?: () => void; compact?: boolean; fullSize?: boolean }) {
   const isMonster = isMonsterType(card.cardType)
   const stars = card.level ?? Math.max(1, Math.ceil(card.atk / 700))
   const elementSymbols = { Viento: '〰', Fuego: '♨', Agua: '◌', Tierra: '◆', Luz: '☼', Sombra: '◉' }
@@ -216,7 +216,7 @@ function CardView({ card, onClick, compact = false }: { card: DuelCard | Card; o
       : CARD_TYPE_LABELS[card.cardType]
 
   return (
-    <button className={`card card-${card.cardType} ${card.cardType === 'spell' ? `spell-${spellSubtype}` : ''} ${card.cardType === 'trap' ? `trap-${trapSubtype}` : ''} ${compact ? 'compact' : ''} element-${card.element.toLowerCase()}`} onClick={onClick} type="button">
+    <button className={`card card-${card.cardType} ${card.cardType === 'spell' ? `spell-${spellSubtype}` : ''} ${card.cardType === 'trap' ? `trap-${trapSubtype}` : ''} ${compact ? 'compact' : ''} ${fullSize ? 'full-size' : ''} element-${card.element.toLowerCase()}`} onClick={onClick} type="button">
       <span className="card-heading">
         <span className="card-name">{card.name}</span>
         {isMonster && <span className="card-element" title={card.element}>{elementSymbols[card.element]}</span>}
@@ -254,6 +254,7 @@ function App() {
   const [coins, setCoins] = useState(() => Number(localStorage.getItem('shadow-coins') || 300))
   const [cardLibrary, setCardLibrary] = useState<CardLibrary>(loadCardLibrary)
   const savedCards = cardLibrary.cards
+  const [selectedCard, setSelectedCard] = useState<SavedCard | null>(null)
   const [draft, setDraft] = useState<CardDraft>(createEmptyDraft)
   const [editingKey, setEditingKey] = useState<string | null>(null)
   const [editorError, setEditorError] = useState(cardLibrary.error)
@@ -264,6 +265,22 @@ function App() {
     if (enemyLp <= 0) return 'player'
     return null
   }, [playerLp, enemyLp])
+
+  useEffect(() => {
+    if (!selectedCard) return
+
+    const previousOverflow = document.body.style.overflow
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedCard(null)
+    }
+
+    document.body.style.overflow = 'hidden'
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [selectedCard])
 
   useEffect(() => {
     if (!import.meta.env.PROD) return
@@ -698,7 +715,7 @@ function App() {
               : <div className="saved-grid">
                 {savedCards.map(card => (
                   <article className="saved-card" key={card.savedKey}>
-                    <CardView card={card} />
+                    <CardView card={card} onClick={() => setSelectedCard(card)} />
                     <div className="saved-card-actions">
                       <button type="button" onClick={() => editSavedCard(card)}>EDITAR</button>
                       <button type="button" onClick={() => deleteSavedCard(card)}>ELIMINAR</button>
@@ -708,6 +725,23 @@ function App() {
               </div>}
           </section>
         </section>
+      )}
+
+      {screen === 'editor' && selectedCard && (
+        <div
+          className="card-lightbox"
+          onClick={event => {
+            if (event.target === event.currentTarget) setSelectedCard(null)
+          }}
+        >
+          <section className="card-lightbox-content" role="dialog" aria-modal="true" aria-labelledby="card-lightbox-title">
+            <div className="card-lightbox-heading">
+              <div><p className="eyebrow">VISTA AMPLIADA</p><h2 id="card-lightbox-title">{selectedCard.name}</h2></div>
+              <button type="button" className="card-lightbox-close" onClick={() => setSelectedCard(null)} aria-label="Cerrar carta ampliada">×</button>
+            </div>
+            <CardView card={selectedCard} fullSize />
+          </section>
+        </div>
       )}
 
       {screen === 'duel' && (
