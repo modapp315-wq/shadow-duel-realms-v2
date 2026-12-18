@@ -4,6 +4,7 @@ import './App.css'
 type CardType = 'normal' | 'effect' | 'fusion' | 'ritual' | 'synchro' | 'xyz' | 'link' | 'pendulum' | 'spell' | 'trap'
 type Element = 'Viento' | 'Fuego' | 'Agua' | 'Tierra' | 'Luz' | 'Sombra'
 type SpellSubtype = 'normal' | 'continuous' | 'quick-play' | 'field' | 'equip' | 'ritual'
+type TrapSubtype = 'normal' | 'continuous' | 'counter'
 
 type Card = {
   id: number
@@ -20,6 +21,7 @@ type Card = {
   rarity?: string
   artData?: string
   spellSubtype?: SpellSubtype
+  trapSubtype?: TrapSubtype
 }
 
 type DuelCard = Card & { boardId: number }
@@ -38,6 +40,7 @@ type CardDraft = {
   rarity: string
   artData: string
   spellSubtype: SpellSubtype
+  trapSubtype: TrapSubtype
 }
 
 type CardLibrary = {
@@ -67,14 +70,15 @@ const SPELL_SUBTYPES: Record<SpellSubtype, { label: string; icon: string }> = {
   ritual: { label: 'Mágica de ritual', icon: '♧' },
 }
 
-const TRAP_SUBTYPES = {
-  normal: 'Trampa normal',
-  continuous: 'Trampa continua',
-  counter: 'Trampa de contraataque',
-} as const
+const TRAP_SUBTYPES: Record<TrapSubtype, { label: string; icon: string }> = {
+  normal: { label: 'Trampa normal', icon: '' },
+  continuous: { label: 'Trampa continua', icon: '∞' },
+  counter: { label: 'Trampa de contraefecto', icon: '↗' },
+}
 
 const CARD_ELEMENTS: Element[] = ['Viento', 'Fuego', 'Agua', 'Tierra', 'Luz', 'Sombra']
 const SPELL_SUBTYPE_KEYS = Object.keys(SPELL_SUBTYPES) as SpellSubtype[]
+const TRAP_SUBTYPE_KEYS = Object.keys(TRAP_SUBTYPES) as TrapSubtype[]
 const CARD_STORAGE_KEY = 'shadow-custom-cards'
 
 function isMonsterType(cardType: CardType) {
@@ -95,6 +99,7 @@ function createEmptyDraft(): CardDraft {
     rarity: 'Común',
     artData: '',
     spellSubtype: 'normal',
+    trapSubtype: 'normal',
   }
 }
 
@@ -113,6 +118,8 @@ function isSavedCard(value: unknown): value is SavedCard {
     && typeof card.glyph === 'string'
     && (card.artData === undefined || typeof card.artData === 'string')
     && (card.spellSubtype === undefined || SPELL_SUBTYPE_KEYS.some(subtype => subtype === card.spellSubtype))
+    && (card.trapSubtype === undefined || TRAP_SUBTYPE_KEYS.some(subtype => subtype === card.trapSubtype))
+    && (card.trapSubtype === undefined || TRAP_SUBTYPE_KEYS.some(subtype => subtype === card.trapSubtype))
 }
 
 function loadCardLibrary(): CardLibrary {
@@ -200,25 +207,27 @@ function CardView({ card, onClick, compact = false }: { card: DuelCard | Card; o
   const elementSymbols = { Viento: '〰', Fuego: '♨', Agua: '◌', Tierra: '◆', Luz: '☼', Sombra: '◉' }
   const spellSubtype = card.spellSubtype ?? 'normal'
   const spellInfo = SPELL_SUBTYPES[spellSubtype]
+  const trapSubtype = card.trapSubtype ?? 'normal'
+  const trapInfo = TRAP_SUBTYPES[trapSubtype]
   const typeDescription = card.cardType === 'spell'
     ? spellInfo.label
     : card.cardType === 'trap'
-      ? TRAP_SUBTYPES[card.race === 'Trampa continua' ? 'continuous' : card.race === 'Trampa de contraataque' ? 'counter' : 'normal']
+      ? trapInfo.label
       : CARD_TYPE_LABELS[card.cardType]
 
   return (
-    <button className={`card card-${card.cardType} ${card.cardType === 'spell' ? `spell-${spellSubtype}` : ''} ${compact ? 'compact' : ''} element-${card.element.toLowerCase()}`} onClick={onClick} type="button">
+    <button className={`card card-${card.cardType} ${card.cardType === 'spell' ? `spell-${spellSubtype}` : ''} ${card.cardType === 'trap' ? `trap-${trapSubtype}` : ''} ${compact ? 'compact' : ''} element-${card.element.toLowerCase()}`} onClick={onClick} type="button">
       <span className="card-heading">
         <span className="card-name">{card.name}</span>
         {isMonster && <span className="card-element" title={card.element}>{elementSymbols[card.element]}</span>}
         {card.cardType === 'spell' && spellInfo.icon && <span className="card-kind" aria-label={spellInfo.label} title={spellInfo.label}>{spellInfo.icon}</span>}
-        {card.cardType === 'trap' && <span className="card-kind" aria-label="Trampa" title="Trampa">⛨</span>}
+        {card.cardType === 'trap' && trapInfo.icon && <span className="card-kind" aria-label={trapInfo.label} title={trapInfo.label}>{trapInfo.icon}</span>}
       </span>
       {isMonster && <span className="card-stars" aria-label={`${stars} estrellas`}>{Array.from({ length: stars }, (_, index) => <i key={index}>★</i>)}</span>}
       <span className="card-art">{card.artData ? <img src={card.artData} alt={`Ilustración de ${card.name}`} /> : <b>{card.glyph}</b>}</span>
       <span className="card-code">{card.cardCode || 'SHADOW REALMS'} · {(isMonster ? card.rarity || 'Común' : typeDescription).toUpperCase()}</span>
       <span className="card-description">
-        <b>[{card.cardType === 'spell' ? typeDescription.toUpperCase() : card.race || (isMonster ? 'Guardián' : typeDescription.toUpperCase())}]</b>
+        <b>[{isMonster ? card.race || 'Guardián' : typeDescription.toUpperCase()}]</b>
         <span>{card.effect}</span>
         {isMonster && <em>ATQ/{card.atk} · DEF/{card.def}</em>}
       </span>
@@ -334,13 +343,14 @@ function App() {
         ? draft.race.trim() || 'Guardián'
         : draft.cardType === 'spell'
           ? SPELL_SUBTYPES[draft.spellSubtype].label
-          : draft.race || 'Trampa normal',
+          : TRAP_SUBTYPES[draft.trapSubtype].label,
       effect,
       glyph: previous?.glyph ?? '✦',
       cardCode: draft.cardCode.trim() || `SR-${String(savedCards.length + 1).padStart(4, '0')}`,
       rarity: draft.rarity,
       artData: draft.artData || undefined,
       spellSubtype: draft.cardType === 'spell' ? draft.spellSubtype : undefined,
+      trapSubtype: draft.cardType === 'trap' ? draft.trapSubtype : undefined,
     }
     const nextCards = previous
       ? savedCards.map(saved => saved.savedKey === card.savedKey ? card : saved)
@@ -359,7 +369,7 @@ function App() {
       cardType: card.cardType,
       element: card.element,
       level: String(card.level ?? 1),
-      race: card.cardType === 'spell' ? '' : card.race ?? '',
+      race: isMonsterType(card.cardType) ? card.race ?? '' : '',
       atk: String(card.atk),
       def: String(card.def),
       effect: card.effect,
@@ -367,6 +377,7 @@ function App() {
       rarity: card.rarity ?? 'Común',
       artData: card.artData ?? '',
       spellSubtype: card.spellSubtype ?? 'normal',
+      trapSubtype: card.trapSubtype ?? 'normal',
     })
     setEditingKey(card.savedKey)
     setEditorError('')
@@ -406,6 +417,7 @@ function App() {
     rarity: draft.rarity,
     artData: draft.artData || undefined,
     spellSubtype: draft.spellSubtype,
+    trapSubtype: draft.trapSubtype,
   }
 
   function startDuel(index = stage) {
@@ -606,7 +618,7 @@ function App() {
                 <label>Tipo de carta
                   <select value={draft.cardType} onChange={event => setDraft(current => {
                     const cardType = event.target.value as CardType
-                    return { ...current, cardType, race: cardType === 'trap' ? 'Trampa normal' : '' }
+                    return { ...current, cardType, race: '' }
                   })}>
                     {(Object.keys(CARD_TYPE_LABELS) as CardType[]).map(type => <option key={type} value={type}>{CARD_TYPE_LABELS[type]}</option>)}
                   </select>
@@ -619,8 +631,8 @@ function App() {
                   </label>
                 ) : draft.cardType === 'trap' ? (
                   <label>Tipo de trampa
-                    <select value={draft.race || 'Trampa normal'} onChange={event => setDraft(current => ({ ...current, race: event.target.value }))}>
-                      {Object.values(TRAP_SUBTYPES).map(subtype => <option key={subtype} value={subtype}>{subtype}</option>)}
+                    <select value={draft.trapSubtype} onChange={event => setDraft(current => ({ ...current, trapSubtype: event.target.value as TrapSubtype }))}>
+                      {TRAP_SUBTYPE_KEYS.map(subtype => <option key={subtype} value={subtype}>{TRAP_SUBTYPES[subtype].label}</option>)}
                     </select>
                   </label>
                 ) : (
