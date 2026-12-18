@@ -95,7 +95,7 @@
 .life-row { display:flex;align-items:center;gap:10px;padding:0 8px; }.life-row span{font-size:9px;color:#aa9b79}.life-row b{font-family:Cinzel,serif;font-size:20px}.life-bar{width:220px;height:5px;background:#24252c;margin-left:auto}.life-bar i{display:block;height:100%;background:linear-gradient(90deg,#9a7c48,#dec27f);transition:.35s}.enemy-life{align-self:start}.player-life{align-self:end}
 .field { display:grid;grid-template-columns:repeat(3,minmax(80px,150px));justify-content:center;align-content:center;gap:14px; }
 .board-slot { height:174px;border:1px solid rgba(177,154,112,.12);background:rgba(255,255,255,.018);position:relative; }
-.board-slot.filled { border:0;background:none; }
+.board-slot.filled { border:0;background:none;display:grid;place-items:center; }
 .phase-bar { width:180px;height:34px;margin:auto;display:flex;align-items:center;justify-content:space-between;padding:0 12px;border:1px solid rgba(180,154,107,.25);background:#11131c;color:#bda979;font-size:8px;letter-spacing:1px }.phase-bar b{font-size:9px}.phase-bar.enemy{filter:brightness(.65)}
 
 .hand-panel { border-left:1px solid rgba(178,151,102,.13);padding:18px 18px 14px;background:rgba(7,9,14,.76);position:relative; }
@@ -106,7 +106,8 @@
   position: relative;
   isolation: isolate;
   width: 118px;
-  height: 176px;
+  height: auto;
+  aspect-ratio: 1388 / 2048;
   padding: 8px;
   display: grid;
   grid-template-rows: 22px 13px minmax(0, 1fr) 11px 43px;
@@ -152,7 +153,7 @@
 .element-tierra .card-art { background:radial-gradient(circle at 50% 40%,#d1c38a,#77814b 38%,#30291e 78%); }
 .element-sombra .card-art { background:radial-gradient(circle at 50% 40%,#b68bd7,#603c83 38%,#161421 78%); }
 .element-viento .card-art { background:radial-gradient(circle at 50% 40%,#c7e4c2,#5e9d8c 38%,#1b2b39 78%); }
-.card.compact { width:132px;height:174px;padding:7px;grid-template-rows:22px 12px minmax(0,1fr) 10px 40px;gap:2px; }
+.card.compact { width:118px;height:auto;aspect-ratio:1388 / 2048;padding:7px;grid-template-rows:22px 12px minmax(0,1fr) 10px 40px;gap:2px; }
 .card.compact .card-name { font-size:9px; }
 .card.compact .card-art b { font-size:44px; }
 .card.compact .card-description span { font-size:6px; }
