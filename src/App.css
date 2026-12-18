@@ -150,9 +150,9 @@
 .card-link { background:linear-gradient(145deg,#8ec8d4,#4d849c 50%,#a1d0d8); }
 .card-pendulum { background:linear-gradient(145deg,#8cc89b,#4f926a 50%,#9dd2a5); }
 .card-spell { background:linear-gradient(145deg,#82ae91,#47785d 50%,#90b99c); }
-.card-trap { background:linear-gradient(145deg,#ba88a9,#794d78 50%,#bd8aa9); }
-.card-trap.trap-continuous { background:linear-gradient(145deg,#c294b5,#814876 50%,#ca9abd); }
-.card-trap.trap-counter { background:linear-gradient(145deg,#b485aa,#663d71 50%,#c090bb); }
+.card-trap { background:linear-gradient(145deg,#d58ba9,#a83964 50%,#e1a0b7); }
+.card-trap.trap-continuous { background:linear-gradient(145deg,#db7894,#a12e56 50%,#e8a2b3); }
+.card-trap.trap-counter { background:linear-gradient(145deg,#c95f7a,#7b233f 50%,#df8597); }
 .card-spell.spell-normal { background:linear-gradient(145deg,#82ae91,#47785d 50%,#90b99c); }
 .card-spell.spell-continuous { background:linear-gradient(145deg,#79ad8c,#286443 50%,#7dbb91); }
 .card-spell.spell-quick-play { background:linear-gradient(145deg,#80b49a,#39785f 50%,#91c3a5); }
@@ -165,7 +165,7 @@
 .card-spell.spell-field .card-art { background:radial-gradient(circle at 50% 40%,#f2f8bd,#91a84c 40%,#394627 82%); }
 .card-spell.spell-equip .card-art { background:radial-gradient(circle at 50% 40%,#fff0c1,#c69c58 40%,#554129 82%); }
 .card-spell.spell-ritual .card-art { background:radial-gradient(circle at 50% 40%,#e8e4ff,#8198d0 40%,#30365d 82%); }
-.card-trap .card-art { background:radial-gradient(circle at 50% 40%,#f0c6e7,#ac679f 40%,#3b1f3b 82%); }
+.card-trap .card-art { background:radial-gradient(circle at 50% 40%,#ffd1df,#d34f76 40%,#521b32 82%); }
 .card-kind { flex:none;width:17px;height:17px;display:grid;place-items:center;border:1px solid currentColor;border-radius:50%;font-family:Georgia,serif;font-size:12px; }
 .card-spell .card-kind { color:#285f41;background:radial-gradient(circle at 35% 30%,#e0f6d4,#78b68b 72%,#407054); }
 .card-spell.spell-continuous .card-kind { color:#225b39; }
@@ -173,19 +173,19 @@
 .card-spell.spell-field .card-kind { color:#536b2d; }
 .card-spell.spell-equip .card-kind { color:#80602b; }
 .card-spell.spell-ritual .card-kind { color:#4c5c94; }
-.card-trap .card-kind { color:#693c66;background:radial-gradient(circle at 35% 30%,#f5d9ef,#c38ab8 72%,#805876); }
-.card-trap.trap-continuous .card-kind { color:#65395e; }
-.card-trap.trap-counter .card-kind { color:#593965;font-family:Arial,sans-serif;font-weight:700; }
+.card-trap .card-kind { color:#8d2549;background:radial-gradient(circle at 35% 30%,#ffe4ec,#e18ca8 72%,#9c3e60); }
+.card-trap.trap-continuous .card-kind { color:#8d2549; }
+.card-trap.trap-counter .card-kind { color:#76203d;font-family:Arial,sans-serif;font-weight:700; }
 .card-spell .card-description { border-color:#4c815e;background:linear-gradient(135deg,#e1f1dc,#c8dfcc); }
-.card-trap .card-description { border-color:#8e5e85;background:linear-gradient(135deg,#f3e0ef,#dfcadd); }
+.card-trap .card-description { border-color:#b14a69;background:linear-gradient(135deg,#f7dce5,#ecc4d0); }
 .card-spell .card-code { color:#27523a; }
-.card-trap .card-code { color:#633f60; }
-.element-luz .card-art { background:radial-gradient(circle at 50% 40%,#fff2a1,#d5a944 34%,#21344a 75%); }
-.element-fuego .card-art { background:radial-gradient(circle at 50% 60%,#ffb251,#ac3827 36%,#251723 78%); }
-.element-agua .card-art { background:radial-gradient(circle at 50% 40%,#b1e6e9,#378aab 38%,#142b46 78%); }
-.element-tierra .card-art { background:radial-gradient(circle at 50% 40%,#d1c38a,#77814b 38%,#30291e 78%); }
-.element-sombra .card-art { background:radial-gradient(circle at 50% 40%,#b68bd7,#603c83 38%,#161421 78%); }
-.element-viento .card-art { background:radial-gradient(circle at 50% 40%,#c7e4c2,#5e9d8c 38%,#1b2b39 78%); }
+.card-trap .card-code { color:#852541; }
+.card:not(.card-spell):not(.card-trap).element-luz .card-art { background:radial-gradient(circle at 50% 40%,#fff2a1,#d5a944 34%,#21344a 75%); }
+.card:not(.card-spell):not(.card-trap).element-fuego .card-art { background:radial-gradient(circle at 50% 60%,#ffb251,#ac3827 36%,#251723 78%); }
+.card:not(.card-spell):not(.card-trap).element-agua .card-art { background:radial-gradient(circle at 50% 40%,#b1e6e9,#378aab 38%,#142b46 78%); }
+.card:not(.card-spell):not(.card-trap).element-tierra .card-art { background:radial-gradient(circle at 50% 40%,#d1c38a,#77814b 38%,#30291e 78%); }
+.card:not(.card-spell):not(.card-trap).element-sombra .card-art { background:radial-gradient(circle at 50% 40%,#b68bd7,#603c83 38%,#161421 78%); }
+.card:not(.card-spell):not(.card-trap).element-viento .card-art { background:radial-gradient(circle at 50% 40%,#c7e4c2,#5e9d8c 38%,#1b2b39 78%); }
 .card.compact { width:118px;height:auto;aspect-ratio:1388 / 2048;padding:7px;grid-template-rows:22px 12px minmax(0,1fr) 10px 40px;gap:2px; }
 .card.compact .card-name { font-size:9px; }
 .card.compact .card-art b { font-size:44px; }
