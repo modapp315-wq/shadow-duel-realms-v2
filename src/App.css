@@ -151,7 +151,31 @@
 .card-pendulum { background:linear-gradient(145deg,#8cc89b,#4f926a 50%,#9dd2a5); }
 .card-spell { background:linear-gradient(145deg,#82ae91,#47785d 50%,#90b99c); }
 .card-trap { background:linear-gradient(145deg,#ba88a9,#794d78 50%,#bd8aa9); }
-.card-spell .card-stars,.card-trap .card-stars { visibility:hidden; }
+.card-spell.spell-normal { background:linear-gradient(145deg,#82ae91,#47785d 50%,#90b99c); }
+.card-spell.spell-continuous { background:linear-gradient(145deg,#79ad8c,#286443 50%,#7dbb91); }
+.card-spell.spell-quick-play { background:linear-gradient(145deg,#99c2d5,#467e9e 50%,#9dc9d8); }
+.card-spell.spell-field { background:linear-gradient(145deg,#a5bd77,#657b3b 50%,#bfd08a); }
+.card-spell.spell-equip { background:linear-gradient(145deg,#d2b178,#98703f 50%,#dfc58b); }
+.card-spell.spell-ritual { background:linear-gradient(145deg,#8ea9d5,#4f6b9f 50%,#a2b8df); }
+.card-spell,.card-trap { grid-template-rows:22px minmax(0,1fr) 11px 43px; }
+.card-spell .card-art { background:radial-gradient(circle at 50% 40%,#dcf4cf,#6ea984 40%,#1b3930 82%); }
+.card-spell.spell-quick-play .card-art { background:radial-gradient(circle at 50% 40%,#e0f5ff,#65a6c4 40%,#203f5b 82%); }
+.card-spell.spell-field .card-art { background:radial-gradient(circle at 50% 40%,#f2f8bd,#91a84c 40%,#394627 82%); }
+.card-spell.spell-equip .card-art { background:radial-gradient(circle at 50% 40%,#fff0c1,#c69c58 40%,#554129 82%); }
+.card-spell.spell-ritual .card-art { background:radial-gradient(circle at 50% 40%,#e8e4ff,#8198d0 40%,#30365d 82%); }
+.card-trap .card-art { background:radial-gradient(circle at 50% 40%,#f0c6e7,#ac679f 40%,#3b1f3b 82%); }
+.card-kind { flex:none;width:17px;height:17px;display:grid;place-items:center;border:1px solid currentColor;border-radius:50%;font-family:Georgia,serif;font-size:12px; }
+.card-spell .card-kind { color:#285f41;background:radial-gradient(circle at 35% 30%,#e0f6d4,#78b68b 72%,#407054); }
+.card-spell.spell-continuous .card-kind { color:#225b39; }
+.card-spell.spell-quick-play .card-kind { color:#285b78; }
+.card-spell.spell-field .card-kind { color:#536b2d; }
+.card-spell.spell-equip .card-kind { color:#80602b; }
+.card-spell.spell-ritual .card-kind { color:#4c5c94; }
+.card-trap .card-kind { color:#693c66;background:radial-gradient(circle at 35% 30%,#f5d9ef,#c38ab8 72%,#805876); }
+.card-spell .card-description { border-color:#4c815e;background:linear-gradient(135deg,#e1f1dc,#c8dfcc); }
+.card-trap .card-description { border-color:#8e5e85;background:linear-gradient(135deg,#f3e0ef,#dfcadd); }
+.card-spell .card-code { color:#27523a; }
+.card-trap .card-code { color:#633f60; }
 .element-luz .card-art { background:radial-gradient(circle at 50% 40%,#fff2a1,#d5a944 34%,#21344a 75%); }
 .element-fuego .card-art { background:radial-gradient(circle at 50% 60%,#ffb251,#ac3827 36%,#251723 78%); }
 .element-agua .card-art { background:radial-gradient(circle at 50% 40%,#b1e6e9,#378aab 38%,#142b46 78%); }
