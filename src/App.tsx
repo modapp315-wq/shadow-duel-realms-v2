@@ -1,18 +1,152 @@
 import { useEffect, useMemo, useState } from 'react'
 import './App.css'
 
+type CardType = 'normal' | 'effect' | 'fusion' | 'ritual' | 'synchro' | 'xyz' | 'link' | 'pendulum' | 'spell' | 'trap'
+type Element = 'Viento' | 'Fuego' | 'Agua' | 'Tierra' | 'Luz' | 'Sombra'
+
 type Card = {
   id: number
   name: string
-  cardType: 'normal' | 'effect' | 'fusion' | 'ritual' | 'spell' | 'trap'
-  element: 'Viento' | 'Fuego' | 'Agua' | 'Tierra' | 'Luz' | 'Sombra'
+  cardType: CardType
+  element: Element
   atk: number
   def: number
   glyph: string
   effect: string
+  level?: number
+  race?: string
+  cardCode?: string
+  rarity?: string
+  artData?: string
 }
 
 type DuelCard = Card & { boardId: number }
+type SavedCard = Card & { savedKey: string }
+
+type CardDraft = {
+  name: string
+  cardType: CardType
+  element: Element
+  level: string
+  race: string
+  atk: string
+  def: string
+  effect: string
+  cardCode: string
+  rarity: string
+  artData: string
+}
+
+type CardLibrary = {
+  cards: SavedCard[]
+  error: string
+}
+
+const CARD_TYPE_LABELS: Record<CardType, string> = {
+  normal: 'Monstruo normal',
+  effect: 'Monstruo de efecto',
+  fusion: 'Monstruo de fusión',
+  ritual: 'Monstruo ritual',
+  synchro: 'Monstruo de sincronía',
+  xyz: 'Monstruo Xyz',
+  link: 'Monstruo de enlace',
+  pendulum: 'Monstruo péndulo',
+  spell: 'Mágica',
+  trap: 'Trampa',
+}
+
+const CARD_ELEMENTS: Element[] = ['Viento', 'Fuego', 'Agua', 'Tierra', 'Luz', 'Sombra']
+const CARD_STORAGE_KEY = 'shadow-custom-cards'
+
+function isMonsterType(cardType: CardType) {
+  return cardType !== 'spell' && cardType !== 'trap'
+}
+
+function createEmptyDraft(): CardDraft {
+  return {
+    name: '',
+    cardType: 'normal',
+    element: 'Luz',
+    level: '4',
+    race: '',
+    atk: '1000',
+    def: '1000',
+    effect: '',
+    cardCode: '',
+    rarity: 'Común',
+    artData: '',
+  }
+}
+
+function isSavedCard(value: unknown): value is SavedCard {
+  if (!value || typeof value !== 'object') return false
+  const card = value as Record<string, unknown>
+  return typeof card.savedKey === 'string'
+    && typeof card.name === 'string'
+    && typeof card.cardType === 'string'
+    && Object.hasOwn(CARD_TYPE_LABELS, card.cardType)
+    && typeof card.element === 'string'
+    && CARD_ELEMENTS.some(element => element === card.element)
+    && typeof card.atk === 'number'
+    && typeof card.def === 'number'
+    && typeof card.effect === 'string'
+    && typeof card.glyph === 'string'
+    && (card.artData === undefined || typeof card.artData === 'string')
+}
+
+function loadCardLibrary(): CardLibrary {
+  try {
+    const serialized = localStorage.getItem(CARD_STORAGE_KEY)
+    if (!serialized) return { cards: [], error: '' }
+    const parsed: unknown = JSON.parse(serialized)
+    if (!Array.isArray(parsed) || !parsed.every(isSavedCard)) {
+      throw new Error('El archivo local de cartas tiene un formato no válido.')
+    }
+    return { cards: parsed, error: '' }
+  } catch (error) {
+    console.error('No se pudieron cargar las cartas guardadas.', error)
+    return { cards: [], error: 'No se pudieron cargar las cartas guardadas de este navegador.' }
+  }
+}
+
+function resizeCardArt(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith('image/')) {
+      reject(new Error('Selecciona un archivo de imagen.'))
+      return
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      reject(new Error('La imagen debe pesar menos de 15 MB.'))
+      return
+    }
+
+    const objectUrl = URL.createObjectURL(file)
+    const image = new Image()
+    image.onload = () => {
+      URL.revokeObjectURL(objectUrl)
+      try {
+        const scale = Math.min(1, 1200 / Math.max(image.naturalWidth, image.naturalHeight))
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
+        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
+        const context = canvas.getContext('2d')
+        if (!context) {
+          reject(new Error('No se pudo preparar la ilustración en este navegador.'))
+          return
+        }
+        context.drawImage(image, 0, 0, canvas.width, canvas.height)
+        resolve(canvas.toDataURL('image/jpeg', 0.82))
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error('No se pudo procesar la ilustración.'))
+      }
+    }
+    image.onerror = () => {
+      URL.revokeObjectURL(objectUrl)
+      reject(new Error('No se pudo abrir la imagen seleccionada.'))
+    }
+    image.src = objectUrl
+  })
+}
 
 const CARD_POOL: Card[] = [
   { id: 1, name: 'Leon del Alba', cardType: 'effect', element: 'Luz', atk: 1800, def: 1400, glyph: '☀', effect: '+300 ATQ contra Sombra' },
@@ -40,17 +174,9 @@ function makeDeck(prefix: number): DuelCard[] {
 }
 
 function CardView({ card, onClick, compact = false }: { card: DuelCard | Card; onClick?: () => void; compact?: boolean }) {
-  const isMonster = !['spell', 'trap'].includes(card.cardType)
-  const stars = Math.max(1, Math.ceil(card.atk / 700))
+  const isMonster = isMonsterType(card.cardType)
+  const stars = card.level ?? Math.max(1, Math.ceil(card.atk / 700))
   const elementSymbols = { Viento: '〰', Fuego: '♨', Agua: '◌', Tierra: '◆', Luz: '☼', Sombra: '◉' }
-  const typeLabels = {
-    normal: 'Monstruo normal',
-    effect: 'Monstruo de efecto',
-    fusion: 'Monstruo de fusión',
-    ritual: 'Monstruo ritual',
-    spell: 'Mágica',
-    trap: 'Trampa',
-  }
 
   return (
     <button className={`card card-${card.cardType} ${compact ? 'compact' : ''} element-${card.element.toLowerCase()}`} onClick={onClick} type="button">
@@ -59,10 +185,10 @@ function CardView({ card, onClick, compact = false }: { card: DuelCard | Card; o
         <span className="card-element" title={card.element}>{elementSymbols[card.element]}</span>
       </span>
       {isMonster && <span className="card-stars" aria-label={`${stars} estrellas`}>{Array.from({ length: stars }, (_, index) => <i key={index}>★</i>)}</span>}
-      <span className="card-art"><b>{card.glyph}</b></span>
-      <span className="card-code">SHADOW REALMS · {typeLabels[card.cardType].toUpperCase()}</span>
+      <span className="card-art">{card.artData ? <img src={card.artData} alt={`Ilustración de ${card.name}`} /> : <b>{card.glyph}</b>}</span>
+      <span className="card-code">{card.cardCode || 'SHADOW REALMS'} · {(card.rarity || CARD_TYPE_LABELS[card.cardType]).toUpperCase()}</span>
       <span className="card-description">
-        <b>{card.cardType === 'normal' ? '[GUARDIAN]' : `[${typeLabels[card.cardType].toUpperCase()}]`}</b>
+        <b>[{card.race || CARD_TYPE_LABELS[card.cardType].toUpperCase()}]</b>
         <span>{card.effect}</span>
         {isMonster && <em>ATQ/{card.atk} · DEF/{card.def}</em>}
       </span>
@@ -73,7 +199,7 @@ function CardView({ card, onClick, compact = false }: { card: DuelCard | Card; o
 export default App
 
 function App() {
-  const [screen, setScreen] = useState<'menu' | 'campaign' | 'duel'>('menu')
+  const [screen, setScreen] = useState<'menu' | 'campaign' | 'duel' | 'editor'>('menu')
   const [stage, setStage] = useState(0)
   const [playerLp, setPlayerLp] = useState(8000)
   const [enemyLp, setEnemyLp] = useState(8000)
@@ -87,6 +213,12 @@ function App() {
   const [log, setLog] = useState('La partida ha comenzado.')
   const [progress, setProgress] = useState(() => Number(localStorage.getItem('shadow-progress') || 0))
   const [coins, setCoins] = useState(() => Number(localStorage.getItem('shadow-coins') || 300))
+  const [cardLibrary, setCardLibrary] = useState<CardLibrary>(loadCardLibrary)
+  const savedCards = cardLibrary.cards
+  const [draft, setDraft] = useState<CardDraft>(createEmptyDraft)
+  const [editingKey, setEditingKey] = useState<string | null>(null)
+  const [editorError, setEditorError] = useState(cardLibrary.error)
+  const [editorNotice, setEditorNotice] = useState('')
 
   const winner = useMemo(() => {
     if (playerLp <= 0) return 'enemy'
@@ -116,6 +248,125 @@ function App() {
     return () => window.clearInterval(interval)
   }, [])
 
+  function persistSavedCards(nextCards: SavedCard[]) {
+    try {
+      localStorage.setItem(CARD_STORAGE_KEY, JSON.stringify(nextCards))
+      setCardLibrary({ cards: nextCards, error: '' })
+      setEditorError('')
+      return true
+    } catch (error) {
+      console.error('No se pudieron guardar las cartas.', error)
+      setEditorError('No se pudieron guardar las cartas. Puede que el almacenamiento del navegador esté lleno.')
+      return false
+    }
+  }
+
+  async function handleArtUpload(file?: File) {
+    if (!file) return
+    try {
+      const artData = await resizeCardArt(file)
+      setDraft(current => ({ ...current, artData }))
+      setEditorError('')
+    } catch (error) {
+      console.error('No se pudo cargar la ilustración.', error)
+      setEditorError(error instanceof Error ? error.message : 'No se pudo cargar la ilustración.')
+    }
+  }
+
+  function saveDraft() {
+    const name = draft.name.trim()
+    const effect = draft.effect.trim()
+    if (!name || !effect) {
+      setEditorError('Completa el nombre y la descripción de la carta.')
+      return
+    }
+
+    const monster = isMonsterType(draft.cardType)
+    const atk = monster ? Number(draft.atk) : 0
+    const def = monster ? Number(draft.def) : 0
+    const level = monster ? Number(draft.level) : 0
+    if (monster && (!Number.isInteger(atk) || atk < 0 || !Number.isInteger(def) || def < 0 || !Number.isInteger(level) || level < 1 || level > 12)) {
+      setEditorError('ATQ y DEF deben ser números válidos; el nivel debe estar entre 1 y 12.')
+      return
+    }
+
+    const previous = editingKey ? savedCards.find(card => card.savedKey === editingKey) : undefined
+    const card: SavedCard = {
+      id: previous?.id ?? Date.now(),
+      savedKey: editingKey ?? crypto.randomUUID(),
+      name,
+      cardType: draft.cardType,
+      element: draft.element,
+      atk,
+      def,
+      level,
+      race: draft.race.trim() || (monster ? 'Guardián' : CARD_TYPE_LABELS[draft.cardType]),
+      effect,
+      glyph: previous?.glyph ?? '✦',
+      cardCode: draft.cardCode.trim() || `SR-${String(savedCards.length + 1).padStart(4, '0')}`,
+      rarity: draft.rarity,
+      artData: draft.artData || undefined,
+    }
+    const nextCards = previous
+      ? savedCards.map(saved => saved.savedKey === card.savedKey ? card : saved)
+      : [...savedCards, card]
+
+    if (persistSavedCards(nextCards)) {
+      setDraft(createEmptyDraft())
+      setEditingKey(null)
+      setEditorNotice(previous ? 'Carta actualizada y guardada en este navegador.' : 'Carta creada y guardada en este navegador.')
+    }
+  }
+
+  function editSavedCard(card: SavedCard) {
+    setDraft({
+      name: card.name,
+      cardType: card.cardType,
+      element: card.element,
+      level: String(card.level ?? 1),
+      race: card.race ?? '',
+      atk: String(card.atk),
+      def: String(card.def),
+      effect: card.effect,
+      cardCode: card.cardCode ?? '',
+      rarity: card.rarity ?? 'Común',
+      artData: card.artData ?? '',
+    })
+    setEditingKey(card.savedKey)
+    setEditorError('')
+    setEditorNotice('')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  function deleteSavedCard(card: SavedCard) {
+    if (!window.confirm(`¿Eliminar la carta "${card.name}" de este navegador?`)) return
+    const nextCards = savedCards.filter(saved => saved.savedKey !== card.savedKey)
+    if (persistSavedCards(nextCards)) setEditorNotice('Carta eliminada.')
+  }
+
+  function resetDraft() {
+    setDraft(createEmptyDraft())
+    setEditingKey(null)
+    setEditorError('')
+    setEditorNotice('')
+  }
+
+  const draftPreview: Card = {
+    id: 0,
+    name: draft.name.trim() || 'Nombre de la carta',
+    cardType: draft.cardType,
+    element: draft.element,
+    atk: isMonsterType(draft.cardType) ? Number(draft.atk) || 0 : 0,
+    def: isMonsterType(draft.cardType) ? Number(draft.def) || 0 : 0,
+    level: isMonsterType(draft.cardType) ? Number(draft.level) || 1 : 0,
+    race: draft.race.trim() || (isMonsterType(draft.cardType) ? 'Tipo de criatura' : CARD_TYPE_LABELS[draft.cardType]),
+    effect: draft.effect.trim() || 'La descripción y los efectos aparecerán aquí.',
+    glyph: '✦',
+    cardCode: draft.cardCode.trim() || 'SR-PREVIEW',
+    rarity: draft.rarity,
+    artData: draft.artData || undefined,
+  }
+
   function startDuel(index = stage) {
     setStage(index)
     setPlayerLp(8000)
@@ -133,13 +384,13 @@ function App() {
   }
 
   function summon(card: DuelCard) {
-    if (turn !== 'player' || playerField.length >= 3 || !['normal', 'effect', 'fusion', 'ritual'].includes(card.cardType)) return
+    if (turn !== 'player' || playerField.length >= 3 || !isMonsterType(card.cardType)) return
     setPlayerField(current => [...current, card])
     setPlayerHand(current => current.filter(item => item.boardId !== card.boardId))
     setLog(`${card.name} fue invocado en posición de ataque.`)
   }
 
-  function useSpell(card: DuelCard) {
+  function playSpell(card: DuelCard) {
     if (turn !== 'player') return
     setPlayerHand(current => current.filter(item => item.boardId !== card.boardId))
     if (card.name === 'Cupula Solar') {
@@ -186,13 +437,13 @@ function App() {
     const timer = window.setTimeout(() => {
       let summoned: DuelCard | undefined
       setEnemyHand(current => {
-        summoned = current.find(card => ['normal', 'effect', 'fusion', 'ritual'].includes(card.cardType))
+        summoned = current.find(card => isMonsterType(card.cardType))
         if (summoned) setEnemyField(field => field.length < 3 ? [...field, summoned!] : field)
         return summoned ? current.filter(card => card.boardId !== summoned!.boardId) : current
       })
       window.setTimeout(() => {
         setPhase('Batalla')
-        const attacker = summoned || enemyField.find(card => ['normal', 'effect', 'fusion', 'ritual'].includes(card.cardType))
+        const attacker = summoned || enemyField.find(card => isMonsterType(card.cardType))
         if (attacker) {
           if (playerField.length === 0) {
             setPlayerLp(value => Math.max(0, value - attacker.atk))
@@ -259,6 +510,7 @@ function App() {
             <div className="menu-actions">
               <button className="primary-button" onClick={() => setScreen('campaign')} type="button">ENTRAR AL MUNDO</button>
               <button className="secondary-button" onClick={() => startDuel(0)} type="button">DUELAR AHORA</button>
+              <button className="secondary-button editor-entry" onClick={() => { resetDraft(); setScreen('editor') }} type="button">CREADOR DE CARTAS</button>
             </div>
           </div>
           <div className="hero-card">
@@ -290,6 +542,99 @@ function App() {
               )
             })}
           </div>
+        </section>
+      )}
+
+      {screen === 'editor' && (
+        <section className="editor-screen">
+          <div className="section-heading editor-heading">
+            <div><p className="eyebrow">TALLER PERSONAL</p><h2>Creador de cartas</h2></div>
+            <button className="secondary-button" onClick={() => setScreen('menu')} type="button">← VOLVER AL MENÚ</button>
+          </div>
+
+          <div className="editor-layout">
+            <form className="editor-form" onSubmit={event => { event.preventDefault(); saveDraft() }}>
+              <div className="editor-form-title">
+                <div><h3>{editingKey ? 'Editar carta' : 'Crear una carta'}</h3><p>Los cambios se guardan en este navegador.</p></div>
+                <button className="editor-reset" onClick={resetDraft} type="button">NUEVA</button>
+              </div>
+              <div className="editor-fields">
+                <label>Nombre de la carta
+                  <input value={draft.name} maxLength={36} onChange={event => setDraft(current => ({ ...current, name: event.target.value }))} placeholder="Ej. Guardián del crepúsculo" required />
+                </label>
+                <label>Tipo de carta
+                  <select value={draft.cardType} onChange={event => setDraft(current => ({ ...current, cardType: event.target.value as CardType }))}>
+                    {(Object.keys(CARD_TYPE_LABELS) as CardType[]).map(type => <option key={type} value={type}>{CARD_TYPE_LABELS[type]}</option>)}
+                  </select>
+                </label>
+                <label>Atributo
+                  <select value={draft.element} onChange={event => setDraft(current => ({ ...current, element: event.target.value as Element }))}>
+                    {CARD_ELEMENTS.map(element => <option key={element} value={element}>{element}</option>)}
+                  </select>
+                </label>
+                <label>{isMonsterType(draft.cardType) ? 'Tipo de criatura' : 'Subtipo'}
+                  <input value={draft.race} maxLength={28} onChange={event => setDraft(current => ({ ...current, race: event.target.value }))} placeholder={isMonsterType(draft.cardType) ? 'Ej. Hechicero' : 'Ej. Continua'} />
+                </label>
+                {isMonsterType(draft.cardType) && (
+                  <>
+                    <label>Nivel
+                      <select value={draft.level} onChange={event => setDraft(current => ({ ...current, level: event.target.value }))}>
+                        {Array.from({ length: 12 }, (_, index) => String(index + 1)).map(level => <option key={level} value={level}>{level}</option>)}
+                      </select>
+                    </label>
+                    <label>Rareza
+                      <select value={draft.rarity} onChange={event => setDraft(current => ({ ...current, rarity: event.target.value }))}>
+                        {['Común', 'Poco común', 'Rara', 'Épica', 'Legendaria'].map(rarity => <option key={rarity} value={rarity}>{rarity}</option>)}
+                      </select>
+                    </label>
+                    <label>ATQ
+                      <input type="number" min="0" max="99999" step="50" value={draft.atk} onChange={event => setDraft(current => ({ ...current, atk: event.target.value }))} />
+                    </label>
+                    <label>DEF
+                      <input type="number" min="0" max="99999" step="50" value={draft.def} onChange={event => setDraft(current => ({ ...current, def: event.target.value }))} />
+                    </label>
+                  </>
+                )}
+                <label>Código de carta
+                  <input value={draft.cardCode} maxLength={24} onChange={event => setDraft(current => ({ ...current, cardCode: event.target.value }))} placeholder="Se asigna automáticamente" />
+                </label>
+                <label className="editor-wide">Descripción / efecto
+                  <textarea value={draft.effect} maxLength={320} rows={4} onChange={event => setDraft(current => ({ ...current, effect: event.target.value }))} placeholder="Escribe aquí la descripción o el efecto de la carta." required />
+                </label>
+                <label className="editor-wide">Ilustración
+                  <input type="file" accept="image/*" onChange={event => void handleArtUpload(event.currentTarget.files?.[0])} />
+                  <small>Imágenes hasta 15 MB; se optimizan para guardarse localmente.</small>
+                  {draft.artData && <button className="remove-art" onClick={() => setDraft(current => ({ ...current, artData: '' }))} type="button">Quitar ilustración</button>}
+                </label>
+              </div>
+              {editorError && <p className="editor-message error" role="alert">{editorError}</p>}
+              {editorNotice && <p className="editor-message success" role="status">{editorNotice}</p>}
+              <button className="primary-button save-card-button" type="submit">{editingKey ? 'GUARDAR CAMBIOS' : 'GUARDAR CARTA'}</button>
+            </form>
+
+            <aside className="editor-preview">
+              <p className="eyebrow">VISTA PREVIA</p>
+              <CardView card={draftPreview} />
+              <span>La vista se actualiza al editar los campos.</span>
+            </aside>
+          </div>
+
+          <section className="saved-cards">
+            <div className="saved-heading"><div><p className="eyebrow">TU COLECCIÓN</p><h3>Cartas guardadas <span>{savedCards.length}</span></h3></div></div>
+            {savedCards.length === 0
+              ? <p className="empty-collection">Todavía no has guardado cartas. Crea una arriba para verla aquí.</p>
+              : <div className="saved-grid">
+                {savedCards.map(card => (
+                  <article className="saved-card" key={card.savedKey}>
+                    <CardView card={card} />
+                    <div className="saved-card-actions">
+                      <button type="button" onClick={() => editSavedCard(card)}>EDITAR</button>
+                      <button type="button" onClick={() => deleteSavedCard(card)}>ELIMINAR</button>
+                    </div>
+                  </article>
+                ))}
+              </div>}
+          </section>
         </section>
       )}
 
@@ -325,7 +670,7 @@ function App() {
             </div>
             <p>MANO · {playerHand.length}</p>
             <div className="hand">{playerHand.map(card => <CardView key={card.boardId} card={card}
-              onClick={() => ['spell', 'trap'].includes(card.cardType) ? useSpell(card) : summon(card)} />)}</div>
+              onClick={() => ['spell', 'trap'].includes(card.cardType) ? playSpell(card) : summon(card)} />)}</div>
             <div className="battle-log"><span>REGISTRO</span><p>{log}</p></div>
           </aside>
           {winner && (
