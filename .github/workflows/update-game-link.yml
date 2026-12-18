@@ -23,6 +23,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        env:
+          VITE_BUILD_ID: ${{ github.sha }}
       - name: Publish updated game files
         run: |
           git config user.name "github-actions[bot]"

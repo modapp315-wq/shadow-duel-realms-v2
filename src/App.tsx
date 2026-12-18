@@ -76,6 +76,28 @@ function App() {
     return null
   }, [playerLp, enemyLp])
 
+  useEffect(() => {
+    if (!import.meta.env.PROD) return
+
+    const interval = window.setInterval(async () => {
+      try {
+        const response = await fetch(`${import.meta.env.BASE_URL}version.json?check=${Date.now()}`, {
+          cache: 'no-store',
+        })
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+
+        const payload: { version?: unknown } = await response.json()
+        if (typeof payload.version === 'string' && payload.version !== __GAME_BUILD_ID__) {
+          window.location.reload()
+        }
+      } catch (error) {
+        console.warn('No se pudo comprobar si hay una nueva versión del juego.', error)
+      }
+    }, 15_000)
+
+    return () => window.clearInterval(interval)
+  }, [])
+
   function startDuel(index = stage) {
     setStage(index)
     setPlayerLp(8000)
