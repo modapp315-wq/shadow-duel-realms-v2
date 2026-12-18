@@ -102,15 +102,65 @@
 .phase-actions { height:44px; }.phase-actions button{width:100%;height:38px;border:1px solid #98784a;background:linear-gradient(135deg,#8b7047,#4f4030);color:#fff0c9;font-size:9px;letter-spacing:2px}
 .hand-panel > p { color:#9e9273;font-size:9px;letter-spacing:2px;margin:10px 0 }
 .hand { height:330px;display:grid;grid-template-columns:repeat(2,1fr);align-content:start;gap:8px;overflow:auto;padding-right:4px }
-.card { width:108px;height:150px;padding:5px;border:1px solid #9d8a61;background:linear-gradient(145deg,#2a2b35,#111219);color:#f2eddf;display:grid;grid-template-rows:12px 18px 72px 23px 17px;position:relative;text-align:left;font-size:7px;box-shadow:0 8px 18px rgba(0,0,0,.35); }
-.card:hover { transform:translateY(-5px);border-color:#dbc18b }.card-stars{color:#d7b76d;text-align:right}.card-name{font-family:Cinzel,serif;font-weight:700;font-size:8px;border-bottom:1px solid rgba(255,255,255,.08)}.card-art{display:grid;place-items:center;font-size:42px;background:radial-gradient(circle,rgba(180,150,91,.24),transparent 65%)}.card-effect{font-size:6px;color:#bbb3a2;line-height:1.25}.card-stats{display:flex;justify-content:flex-end;gap:8px;font-size:9px}.card-stats i{font-style:normal;color:#c9bba0}.spell-tag{position:absolute;left:7px;bottom:21px;color:#c8b28a}
-.card.compact { height:174px;width:150px;grid-template-rows:14px 22px 94px 24px 20px;padding:7px }.card.compact .card-name{font-size:10px}.card.compact .card-art{font-size:52px}.card.compact .card-effect{font-size:7px}
-.element-luz { background:linear-gradient(145deg,#3d392d,#17171a)}.element-fuego{background:linear-gradient(145deg,#492921,#191619)}.element-agua{background:linear-gradient(145deg,#243a4b,#131820)}.element-tierra{background:linear-gradient(145deg,#39402f,#171914)}.element-sombra{background:linear-gradient(145deg,#342643,#15131a)}.element-viento{background:linear-gradient(145deg,#2c4541,#141918)}
+.card {
+  position: relative;
+  isolation: isolate;
+  width: 118px;
+  height: 176px;
+  padding: 8px;
+  display: grid;
+  grid-template-rows: 22px 13px minmax(0, 1fr) 11px 43px;
+  gap: 3px;
+  border: 2px solid #99713a;
+  background: linear-gradient(145deg, #e0c274, #b78a3e 48%, #ddc278);
+  color: #20170d;
+  text-align: left;
+  box-shadow: 0 8px 18px rgba(0,0,0,.4), inset 0 0 0 2px rgba(255,242,196,.45);
+  font-family: Georgia, 'Times New Roman', serif;
+  transition: transform .18s, filter .18s;
+}
+.card::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 4px;
+  border: 1px solid rgba(94,62,24,.55);
+  pointer-events: none;
+}
+.card:hover { transform:translateY(-5px);filter:brightness(1.08);border-color:#f0d48b }
+.card-heading { display:flex;align-items:center;gap:4px;min-width:0;border-bottom:1px solid rgba(86,58,25,.58); }
+.card-name { flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:Cinzel,Georgia,serif;font-weight:700;font-size:8px; }
+.card-element { flex:none;width:17px;height:17px;display:grid;place-items:center;border:1px solid #88653b;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff5cd,#c5a14f 65%,#76562e);font-family:Georgia,serif;font-size:11px; }
+.card-stars { display:flex;justify-content:flex-end;gap:1px;line-height:1;color:#b34821;font-family:Arial,sans-serif;font-size:10px;text-shadow:0 1px 0 #f6d873; }
+.card-stars i { font-style:normal; }
+.card-art { min-height:0;display:grid;place-items:center;overflow:hidden;border:3px solid #454c51;outline:1px solid #c5b783;background:radial-gradient(circle at 50% 40%,rgba(255,226,138,.42),transparent 48%),linear-gradient(145deg,#28445a,#101b28 70%);box-shadow:inset 0 0 0 2px rgba(220,215,184,.32),0 2px 4px #624b2b; }
+.card-art b { color:#e7d08c;font-family:Georgia,serif;font-size:43px;line-height:1;text-shadow:0 3px 4px #07111a,0 0 18px rgba(221,188,109,.42); }
+.card-code { overflow:hidden;white-space:nowrap;color:#594625;font-family:Arial,sans-serif;font-size:5px;letter-spacing:.3px;text-align:right; }
+.card-description { min-height:0;display:flex;flex-direction:column;padding:3px 4px;border:1px solid #96703b;background:linear-gradient(135deg,#f4e7c4,#ded0a9);box-shadow:inset 0 0 0 1px rgba(255,255,255,.62);overflow:hidden; }
+.card-description b { font-size:6px;line-height:1.1;letter-spacing:.15px; }
+.card-description span { margin-top:2px;overflow:hidden;font-size:7px;line-height:1.15; }
+.card-description em { margin-top:auto;white-space:nowrap;text-align:right;font-family:Arial,sans-serif;font-size:6px;font-style:normal;font-weight:700; }
+.card-effect { background:linear-gradient(145deg,#dfb95d,#ad7234 50%,#d1a950); }
+.card-fusion { background:linear-gradient(145deg,#c59bd2,#80548f 50%,#bf9acc); }
+.card-ritual { background:linear-gradient(145deg,#87acd2,#456b9c 50%,#8caed2); }
+.card-spell { background:linear-gradient(145deg,#82ae91,#47785d 50%,#90b99c); }
+.card-trap { background:linear-gradient(145deg,#ba88a9,#794d78 50%,#bd8aa9); }
+.card-spell .card-stars,.card-trap .card-stars { visibility:hidden; }
+.element-luz .card-art { background:radial-gradient(circle at 50% 40%,#fff2a1,#d5a944 34%,#21344a 75%); }
+.element-fuego .card-art { background:radial-gradient(circle at 50% 60%,#ffb251,#ac3827 36%,#251723 78%); }
+.element-agua .card-art { background:radial-gradient(circle at 50% 40%,#b1e6e9,#378aab 38%,#142b46 78%); }
+.element-tierra .card-art { background:radial-gradient(circle at 50% 40%,#d1c38a,#77814b 38%,#30291e 78%); }
+.element-sombra .card-art { background:radial-gradient(circle at 50% 40%,#b68bd7,#603c83 38%,#161421 78%); }
+.element-viento .card-art { background:radial-gradient(circle at 50% 40%,#c7e4c2,#5e9d8c 38%,#1b2b39 78%); }
+.card.compact { width:132px;height:174px;padding:7px;grid-template-rows:22px 12px minmax(0,1fr) 10px 40px;gap:2px; }
+.card.compact .card-name { font-size:9px; }
+.card.compact .card-art b { font-size:44px; }
+.card.compact .card-description span { font-size:6px; }
 .battle-log { position:absolute;bottom:14px;left:18px;right:18px;height:92px;border-top:1px solid rgba(173,148,103,.15);padding-top:10px }.battle-log span{font-size:8px;color:#917e5b;letter-spacing:2px}.battle-log p{font-size:10px;line-height:1.5;color:#c8c2b4}
 
 .result-overlay { position:absolute;inset:0;z-index:30;display:grid;place-items:center;background:rgba(5,6,9,.72);backdrop-filter:blur(5px)}
 .result-card { width:min(420px,90%);padding:42px;text-align:center;border:1px solid #a58a58;background:linear-gradient(145deg,#23242d,#0d0f15);box-shadow:0 30px 100px #000}.result-card>span{color:#c7a86d;letter-spacing:4px;font-size:10px}.result-card h2{font-family:Cinzel,serif;font-size:30px}.result-card p{color:#b6ad98;margin-bottom:28px}
 
 @media (max-width: 900px) {
-  .topbar { padding:0 18px }.menu-screen { grid-template-columns:1fr }.hero-card { display:none }.menu-copy h1{font-size:58px}.campaign-grid{grid-template-columns:1fr}.duel-screen{grid-template-columns:1fr;height:auto;min-height:calc(100vh - 74px)}.duel-sidebar{display:none}.duel-board{min-height:520px}.hand-panel{border-left:0;border-top:1px solid rgba(178,151,102,.13);height:250px}.hand{height:150px;grid-template-columns:repeat(5,108px)}.battle-log{display:none}.phase-actions{width:180px}.life-bar{width:140px}
+  .topbar { padding:0 18px }.menu-screen { grid-template-columns:1fr }.hero-card { display:none }.menu-copy h1{font-size:58px}.campaign-grid{grid-template-columns:1fr}.duel-screen{grid-template-columns:1fr;height:auto;min-height:calc(100vh - 74px)}.duel-sidebar{display:none}.duel-board{min-height:520px}.hand-panel{border-left:0;border-top:1px solid rgba(178,151,102,.13);height:250px}.hand{height:150px;grid-template-columns:repeat(5,118px)}.battle-log{display:none}.phase-actions{width:180px}.life-bar{width:140px}
 }

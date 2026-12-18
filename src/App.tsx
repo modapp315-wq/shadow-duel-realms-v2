@@ -4,7 +4,7 @@ import './App.css'
 type Card = {
   id: number
   name: string
-  kind: 'Guardian' | 'Spell'
+  cardType: 'normal' | 'effect' | 'fusion' | 'ritual' | 'spell' | 'trap'
   element: 'Viento' | 'Fuego' | 'Agua' | 'Tierra' | 'Luz' | 'Sombra'
   atk: number
   def: number
@@ -15,16 +15,16 @@ type Card = {
 type DuelCard = Card & { boardId: number }
 
 const CARD_POOL: Card[] = [
-  { id: 1, name: 'Leon del Alba', kind: 'Guardian', element: 'Luz', atk: 1800, def: 1400, glyph: '☀', effect: '+300 ATK contra Sombra' },
-  { id: 2, name: 'Dragon Carbon', kind: 'Guardian', element: 'Fuego', atk: 2100, def: 1100, glyph: '◆', effect: 'Guardian ancestral' },
-  { id: 3, name: 'Serpiente Niebla', kind: 'Guardian', element: 'Agua', atk: 1500, def: 1600, glyph: '◈', effect: 'Guardian ancestral' },
-  { id: 4, name: 'Golem del Valle', kind: 'Guardian', element: 'Tierra', atk: 1700, def: 2200, glyph: '▲', effect: 'Guardian ancestral' },
-  { id: 5, name: 'Cuervo Eclipse', kind: 'Guardian', element: 'Sombra', atk: 1900, def: 1200, glyph: '◉', effect: 'Guardian ancestral' },
-  { id: 6, name: 'Halcon Celeste', kind: 'Guardian', element: 'Viento', atk: 1600, def: 1300, glyph: '✦', effect: 'Guardian ancestral' },
-  { id: 7, name: 'Fenix Ceniza', kind: 'Guardian', element: 'Fuego', atk: 2400, def: 1000, glyph: '♨', effect: 'Guardian ancestral' },
-  { id: 8, name: 'Tortuga de Cristal', kind: 'Guardian', element: 'Agua', atk: 1200, def: 2500, glyph: '❖', effect: 'Guardian ancestral' },
-  { id: 9, name: 'Cupula Solar', kind: 'Spell', element: 'Luz', atk: 0, def: 0, glyph: '☼', effect: 'Obtén 500 LP' },
-  { id: 10, name: 'Tormenta del Norte', kind: 'Spell', element: 'Viento', atk: 0, def: 0, glyph: '≋', effect: 'Inflige 400 al rival' },
+  { id: 1, name: 'Leon del Alba', cardType: 'effect', element: 'Luz', atk: 1800, def: 1400, glyph: '☀', effect: '+300 ATQ contra Sombra' },
+  { id: 2, name: 'Dragon Carbon', cardType: 'normal', element: 'Fuego', atk: 2100, def: 1100, glyph: '◆', effect: 'Un antiguo guardian de las llamas.' },
+  { id: 3, name: 'Serpiente Niebla', cardType: 'normal', element: 'Agua', atk: 1500, def: 1600, glyph: '◈', effect: 'Se desliza entre la bruma del valle.' },
+  { id: 4, name: 'Golem del Valle', cardType: 'normal', element: 'Tierra', atk: 1700, def: 2200, glyph: '▲', effect: 'Protector de las ruinas olvidadas.' },
+  { id: 5, name: 'Cuervo Eclipse', cardType: 'normal', element: 'Sombra', atk: 1900, def: 1200, glyph: '◉', effect: 'Su vuelo anuncia la noche.' },
+  { id: 6, name: 'Halcon Celeste', cardType: 'normal', element: 'Viento', atk: 1600, def: 1300, glyph: '✦', effect: 'Vigila los cielos del reino.' },
+  { id: 7, name: 'Fenix Ceniza', cardType: 'normal', element: 'Fuego', atk: 2400, def: 1000, glyph: '♨', effect: 'Renace entre brasas antiguas.' },
+  { id: 8, name: 'Tortuga de Cristal', cardType: 'normal', element: 'Agua', atk: 1200, def: 2500, glyph: '❖', effect: 'Su caparazon refleja la luz.' },
+  { id: 9, name: 'Cupula Solar', cardType: 'spell', element: 'Luz', atk: 0, def: 0, glyph: '☼', effect: 'Obtén 500 LP' },
+  { id: 10, name: 'Tormenta del Norte', cardType: 'spell', element: 'Viento', atk: 0, def: 0, glyph: '≋', effect: 'Inflige 400 al rival' },
 ]
 
 const CAMPAIGN = [
@@ -40,14 +40,32 @@ function makeDeck(prefix: number): DuelCard[] {
 }
 
 function CardView({ card, onClick, compact = false }: { card: DuelCard | Card; onClick?: () => void; compact?: boolean }) {
+  const isMonster = !['spell', 'trap'].includes(card.cardType)
+  const stars = Math.max(1, Math.ceil(card.atk / 700))
+  const elementSymbols = { Viento: '〰', Fuego: '♨', Agua: '◌', Tierra: '◆', Luz: '☼', Sombra: '◉' }
+  const typeLabels = {
+    normal: 'Monstruo normal',
+    effect: 'Monstruo de efecto',
+    fusion: 'Monstruo de fusión',
+    ritual: 'Monstruo ritual',
+    spell: 'Mágica',
+    trap: 'Trampa',
+  }
+
   return (
-    <button className={`card ${compact ? 'compact' : ''} element-${card.element.toLowerCase()}`} onClick={onClick} type="button">
-      <span className="card-stars">★ {card.kind === 'Guardian' ? Math.ceil(card.atk / 700) : '1'}</span>
-      <span className="card-name">{card.name}</span>
+    <button className={`card card-${card.cardType} ${compact ? 'compact' : ''} element-${card.element.toLowerCase()}`} onClick={onClick} type="button">
+      <span className="card-heading">
+        <span className="card-name">{card.name}</span>
+        <span className="card-element" title={card.element}>{elementSymbols[card.element]}</span>
+      </span>
+      {isMonster && <span className="card-stars" aria-label={`${stars} estrellas`}>{Array.from({ length: stars }, (_, index) => <i key={index}>★</i>)}</span>}
       <span className="card-art"><b>{card.glyph}</b></span>
-      <span className="card-effect">{card.effect}</span>
-      {card.kind === 'Guardian' && <span className="card-stats"><b>{card.atk}</b><i>{card.def}</i></span>}
-      {card.kind === 'Spell' && <span className="spell-tag">MAGIA</span>}
+      <span className="card-code">SHADOW REALMS · {typeLabels[card.cardType].toUpperCase()}</span>
+      <span className="card-description">
+        <b>{card.cardType === 'normal' ? '[GUARDIAN]' : `[${typeLabels[card.cardType].toUpperCase()}]`}</b>
+        <span>{card.effect}</span>
+        {isMonster && <em>ATQ/{card.atk} · DEF/{card.def}</em>}
+      </span>
     </button>
   )
 }
@@ -115,7 +133,7 @@ function App() {
   }
 
   function summon(card: DuelCard) {
-    if (turn !== 'player' || playerField.length >= 3 || card.kind !== 'Guardian') return
+    if (turn !== 'player' || playerField.length >= 3 || !['normal', 'effect', 'fusion', 'ritual'].includes(card.cardType)) return
     setPlayerField(current => [...current, card])
     setPlayerHand(current => current.filter(item => item.boardId !== card.boardId))
     setLog(`${card.name} fue invocado en posición de ataque.`)
@@ -168,13 +186,13 @@ function App() {
     const timer = window.setTimeout(() => {
       let summoned: DuelCard | undefined
       setEnemyHand(current => {
-        summoned = current.find(card => card.kind === 'Guardian')
+        summoned = current.find(card => ['normal', 'effect', 'fusion', 'ritual'].includes(card.cardType))
         if (summoned) setEnemyField(field => field.length < 3 ? [...field, summoned!] : field)
         return summoned ? current.filter(card => card.boardId !== summoned!.boardId) : current
       })
       window.setTimeout(() => {
         setPhase('Batalla')
-        const attacker = summoned || enemyField.find(card => card.kind === 'Guardian')
+        const attacker = summoned || enemyField.find(card => ['normal', 'effect', 'fusion', 'ritual'].includes(card.cardType))
         if (attacker) {
           if (playerField.length === 0) {
             setPlayerLp(value => Math.max(0, value - attacker.atk))
@@ -307,7 +325,7 @@ function App() {
             </div>
             <p>MANO · {playerHand.length}</p>
             <div className="hand">{playerHand.map(card => <CardView key={card.boardId} card={card}
-              onClick={() => card.kind === 'Guardian' ? summon(card) : useSpell(card)} />)}</div>
+              onClick={() => ['spell', 'trap'].includes(card.cardType) ? useSpell(card) : summon(card)} />)}</div>
             <div className="battle-log"><span>REGISTRO</span><p>{log}</p></div>
           </aside>
           {winner && (
