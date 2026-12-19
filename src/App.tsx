@@ -131,7 +131,6 @@ const TRAP_SUBTYPE_KEYS = Object.keys(TRAP_SUBTYPES) as TrapSubtype[]
 const CARD_STORAGE_KEY = 'shadow-custom-cards'
 const DECK_STORAGE_KEY = 'shadow-active-deck'
 const DEFEATED_STORAGE_KEY = 'shadow-defeated-rivals'
-const ADMIN_USER_ID = import.meta.env.VITE_ADMIN_USER_ID ?? ''
 
 function isMonsterType(cardType: CardType) {
   return cardType !== 'spell' && cardType !== 'trap'
@@ -474,8 +473,6 @@ function App() {
   ], [savedCards, cloudInventory])
   const activeDeckEntries = cardCatalog.filter(entry => activeDeckKeys.includes(entry.key))
   const activeDeckCards = activeDeckEntries.map(entry => entry.card)
-  const isAdmin = import.meta.env.DEV || (ADMIN_USER_ID !== '' && cloudUserId === ADMIN_USER_ID)
-
   useEffect(() => {
     if (!cloudConfigured) return
     let active = true
@@ -591,10 +588,6 @@ function App() {
   }
 
   async function uploadCardToStore() {
-    if (!isAdmin) {
-      setStoreNotice('Solo el administrador puede publicar cartas en la tienda.')
-      return
-    }
     if (!storeImageFile || !storeCardKey) {
       setStoreNotice('Selecciona una carta de tu colección y un archivo JPEG.')
       return
@@ -1121,7 +1114,7 @@ function App() {
             <div className="menu-actions">
               <button className="primary-button" onClick={() => navigateTo('campaign')} type="button">ENTRAR AL MUNDO</button>
               <button className="secondary-button" onClick={() => navigateTo('duelNow')} type="button">DUELAR AHORA</button>
-              {isAdmin && <button className="secondary-button editor-entry" onClick={() => { resetDraft(); navigateTo('editor') }} type="button">CREADOR DE CARTAS</button>}
+              <button className="secondary-button editor-entry" onClick={() => { resetDraft(); navigateTo('editor') }} type="button">CREADOR DE CARTAS</button>
               <button className="secondary-button editor-entry" onClick={() => navigateTo('store')} type="button">TIENDA</button>
             </div>
           </div>
@@ -1345,7 +1338,7 @@ function App() {
         </section>
       )}
 
-      {screen === 'editor' && isAdmin && (
+      {screen === 'editor' && (
         <section className="editor-screen">
           <div className="section-heading editor-heading">
             <div><p className="eyebrow">TALLER PERSONAL</p><h2>Creador de cartas</h2></div>
@@ -1495,18 +1488,18 @@ function App() {
                 ))}
               </div>}
           </section>
-          {isAdmin && <section className="editor-store-entry">
+          <section className="editor-store-entry">
             <div><p className="eyebrow">MERCADO COMPARTIDO</p><h3>SUBIR A TIENDA</h3><p>Publica una carta de tu colección con una imagen JPEG y un precio.</p></div>
             <button className="secondary-button" type="button" onClick={() => {
               setStoreNotice('')
               navigateTo('store')
               setStoreUploadOpen(true)
             }}>CARTA</button>
-          </section>}
+          </section>
         </section>
       )}
 
-      {screen === 'editor' && isAdmin && selectedCard && (
+      {screen === 'editor' && selectedCard && (
         <div
           className="card-lightbox"
           onClick={event => {
