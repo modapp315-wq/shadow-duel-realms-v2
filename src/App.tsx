@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import './App.css'
 
 type CardType = 'normal' | 'effect' | 'fusion' | 'ritual' | 'synchro' | 'xyz' | 'link' | 'pendulum' | 'spell' | 'trap'
@@ -78,6 +78,15 @@ const TRAP_SUBTYPES: Record<TrapSubtype, { label: string; icon: string }> = {
 
 const CARD_ELEMENTS: Element[] = ['Oscuridad', 'Divinidad', 'Tierra', 'Fuego', 'Luz', 'Agua', 'Viento']
 const LEGACY_CARD_ELEMENTS = ['Sombra']
+const ELEMENT_COLORS: Record<Element, string> = {
+  Oscuridad: '#7b3fa1',
+  Divinidad: '#fff4a8',
+  Tierra: '#a66f45',
+  Fuego: '#dc3f32',
+  Luz: '#ffe36e',
+  Agua: '#258fd1',
+  Viento: '#42a96b',
+}
 const ELEMENT_SYMBOLS: Record<Element, string> = {
   Oscuridad: '闇',
   Divinidad: '神',
@@ -250,7 +259,6 @@ function makeDeck(prefix: number): DuelCard[] {
 }
 
 function CardView({ card, onClick, compact = false, fullSize = false }: { card: DuelCard | Card; onClick?: () => void; compact?: boolean; fullSize?: boolean }) {
-  const descriptionTextRef = useRef<HTMLSpanElement>(null)
   const isMonster = isMonsterType(card.cardType)
   const stars = card.level ?? Math.max(1, Math.ceil(card.atk / 700))
   const elementSymbols = ELEMENT_SYMBOLS
@@ -263,28 +271,6 @@ function CardView({ card, onClick, compact = false, fullSize = false }: { card: 
     : card.cardType === 'trap'
       ? trapInfo.label
       : CARD_TYPE_LABELS[card.cardType]
-
-  useLayoutEffect(() => {
-    const text = descriptionTextRef.current
-    const container = text?.parentElement
-    if (!text || !container) return
-
-    const fitText = () => {
-      text.style.fontSize = ''
-      let fontSize = Number.parseFloat(window.getComputedStyle(text).fontSize)
-      const minimumFontSize = fullSize ? 6 : 2
-
-      while (fontSize > minimumFontSize && text.scrollHeight > text.clientHeight) {
-        fontSize = Math.max(minimumFontSize, fontSize - 0.25)
-        text.style.fontSize = `${fontSize}px`
-      }
-    }
-
-    fitText()
-    const observer = new ResizeObserver(fitText)
-    observer.observe(container)
-    return () => observer.disconnect()
-  }, [card.effect, compact, fullSize])
 
   return (
     <button className={`card card-${card.cardType} ${card.cardType === 'spell' ? `spell-${spellSubtype}` : ''} ${card.cardType === 'trap' ? `trap-${trapSubtype}` : ''} ${compact ? 'compact' : ''} ${fullSize ? 'full-size' : ''} element-${card.element.toLowerCase()}`} onClick={onClick} type="button">
@@ -299,7 +285,7 @@ function CardView({ card, onClick, compact = false, fullSize = false }: { card: 
       <span className="card-code">{card.cardCode || 'SHADOW REALMS'} · {(isMonster ? card.rarity || 'Común' : typeDescription).toUpperCase()}</span>
       <span className="card-description">
         <b>[{isMonster ? card.race || 'Guardián' : typeDescription.toUpperCase()}]</b>
-        <span ref={descriptionTextRef}>{card.effect}</span>
+        <span>{card.effect}</span>
         {isMonster && <em>ATQ/{card.atk} · DEF/{card.def}</em>}
       </span>
     </button>
@@ -409,8 +395,8 @@ function App() {
     }
 
     const monster = isMonsterType(draft.cardType)
-    if (monster && !MONSTER_RACES.some(race => race === draft.race)) {
-      setEditorError('Selecciona un tipo de criatura válido.')
+    if (monster && !draft.race.trim()) {
+      setEditorError('Escribe un tipo de criatura.')
       return
     }
 
@@ -470,7 +456,7 @@ function App() {
       element: normalizeElement(card.element),
       level: String(card.level ?? 1),
       race: isMonsterType(card.cardType)
-        ? MONSTER_RACES.find(race => race === card.race) ?? 'Guerrero'
+        ? card.race?.trim() || ''
         : '',
       atk: String(card.atk),
       def: String(card.def),
@@ -739,16 +725,26 @@ function App() {
                   </label>
                 ) : (
                   <>
-                    <label>Atributo
-                      <select value={draft.element} onChange={event => setDraft(current => ({ ...current, element: event.target.value as Element }))}>
-                        {CARD_ELEMENTS.map(element => <option key={element} value={element}>{ELEMENT_SYMBOLS[element]} {element.toUpperCase()}</option>)}
-                      </select>
+                    <label className="attribute-field">
+                      <span className="attribute-label">Atributo</span>
+                      <span className="attribute-picker">
+                        <i style={{ background: ELEMENT_COLORS[draft.element] }} aria-hidden="true" />
+                        <select value={draft.element} onChange={event => setDraft(current => ({ ...current, element: event.target.value as Element }))}>
+                          {CARD_ELEMENTS.map(element => <option key={element} value={element}>{ELEMENT_SYMBOLS[element]} {element.toUpperCase()}</option>)}
+                        </select>
+                      </span>
                     </label>
                     <label>Tipo de criatura
-                      <select value={draft.race} onChange={event => setDraft(current => ({ ...current, race: event.target.value }))} required>
-                        <option value="">Selecciona un tipo</option>
-                        {MONSTER_RACES.map(race => <option key={race} value={race}>{race}</option>)}
-                      </select>
+                      <input
+                        value={draft.race}
+                        list="monster-races"
+                        onChange={event => setDraft(current => ({ ...current, race: event.target.value }))}
+                        placeholder="Ej. Dragón, Guerrero, Hada..."
+                        required
+                      />
+                      <datalist id="monster-races">
+                        {MONSTER_RACES.map(race => <option key={race} value={race} />)}
+                      </datalist>
                     </label>
                   </>
                 )}
@@ -801,7 +797,7 @@ function App() {
                   </label>
                 </div>
                 <label className="editor-wide">Descripción / efecto
-                  <textarea value={draft.effect} maxLength={320} rows={4} onChange={event => setDraft(current => ({ ...current, effect: event.target.value }))} placeholder="Escribe aquí la descripción o el efecto de la carta." required />
+                  <textarea value={draft.effect} rows={6} onChange={event => setDraft(current => ({ ...current, effect: event.target.value }))} placeholder="Escribe aquí la descripción o el efecto de la carta." required />
                 </label>
                 <label className="editor-wide">Ilustración
                   <input type="file" accept="image/*" onChange={event => void handleArtUpload(event.currentTarget.files?.[0])} />
