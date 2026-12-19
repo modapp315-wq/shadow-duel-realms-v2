@@ -714,7 +714,7 @@ function App() {
   }
 
   async function saveBaseCardEdit() {
-    if (!baseCardEdit || !cloudIsAdmin) return
+    if (!baseCardEdit || (baseCardEdit.id === null && !cloudIsAdmin)) return
     const card = { ...baseCardEdit.card, name: baseCardEdit.card.name.trim(), effect: baseCardEdit.card.effect.trim() }
     const price = Number(baseCardEdit.price)
     if (!card.name || !card.effect || !Number.isInteger(price) || price < 1) {
@@ -1383,7 +1383,7 @@ function App() {
                 <button className="secondary-button" type="button" disabled={owned || cloudStatus !== 'ready'} onClick={() => void purchaseCloudShopCard(item)}>
                   {owned ? 'EN TU BIBLIOTECA' : 'COMPRAR'}
                 </button>
-                {cloudIsAdmin && <button className="secondary-button" type="button" onClick={() => openStoreListingEdit(item)}>EDITAR CARTA</button>}
+                <button className="secondary-button" type="button" disabled={cloudStatus !== 'ready'} onClick={() => openStoreListingEdit(item)}>EDITAR CARTA</button>
               </article>
             })}
           </div>
@@ -1406,16 +1406,16 @@ function App() {
                 </div>}
             </section>
           )}
-          {cloudIsAdmin && (
-            <section className="saved-cards base-card-admin">
+          <section className="saved-cards base-card-admin">
               <div className="saved-heading">
-                <div><p className="eyebrow">ADMINISTRACIÓN GLOBAL</p><h3>Cartas base <span>{baseCards.length}</span></h3></div>
-                <button className="secondary-button" type="button" onClick={() => setBaseCardEdit({
+                <div><p className="eyebrow">EDICIÓN PÚBLICA</p><h3>Cartas base <span>{baseCards.length}</span></h3></div>
+                {cloudIsAdmin && <button className="secondary-button" type="button" onClick={() => setBaseCardEdit({
                   id: null,
                   card: { id: 0, name: '', cardType: 'normal', element: 'Luz', atk: 1000, def: 1000, level: 4, race: 'Guardián', glyph: '✦', effect: '' },
                   price: '100',
-                })}>AÑADIR CARTA BASE</button>
+                })}>AÑADIR CARTA BASE</button>}
               </div>
+              {cloudStatus !== 'ready' && <p className="store-notice">La edición compartida requiere conectar la tienda con Supabase.</p>}
               {baseCardEdit && (
                 <form className="base-card-form" onSubmit={event => { event.preventDefault(); void saveBaseCardEdit() }}>
                   <label>Nombre<input maxLength={36} required value={baseCardEdit.card.name} onChange={event => setBaseCardEdit(current => current && ({ ...current, card: { ...current.card, name: event.target.value } }))} /></label>
@@ -1437,7 +1437,7 @@ function App() {
                   <label>Precio en monedas<input type="number" min="1" step="1" required value={baseCardEdit.price} onChange={event => setBaseCardEdit(current => current && ({ ...current, price: event.target.value }))} /></label>
                   <label className="base-card-wide">Efecto / descripción<textarea rows={3} required value={baseCardEdit.card.effect} onChange={event => setBaseCardEdit(current => current && ({ ...current, card: { ...current.card, effect: event.target.value } }))} /></label>
                   <div className="base-card-form-actions">
-                    <button className="primary-button" type="submit">GUARDAR CARTA BASE</button>
+                    <button className="primary-button" type="submit" disabled={cloudStatus !== 'ready'}>GUARDAR CARTA BASE</button>
                     <button className="secondary-button" type="button" onClick={() => setBaseCardEdit(null)}>CANCELAR</button>
                   </div>
                 </form>
@@ -1447,12 +1447,11 @@ function App() {
                   <CardView card={entry.card} compact />
                   <h3>{entry.card.name}</h3>
                   <p>{entry.price} MONEDAS</p>
-                  <button className="secondary-button" type="button" onClick={() => setBaseCardEdit({ id: entry.id, card: { ...entry.card }, price: String(entry.price) })}>EDITAR BASE</button>
-                  <button className="secondary-button listing-remove" type="button" onClick={() => void retireBaseCard(entry)}>RETIRAR BASE</button>
+                  <button className="secondary-button" type="button" disabled={cloudStatus !== 'ready'} onClick={() => setBaseCardEdit({ id: entry.id, card: { ...entry.card }, price: String(entry.price) })}>EDITAR BASE</button>
+                  {cloudIsAdmin && <button className="secondary-button listing-remove" type="button" onClick={() => void retireBaseCard(entry)}>RETIRAR BASE</button>}
                 </article>)}
               </div>}
-            </section>
-          )}
+          </section>
           {storeUploadOpen && (
             <div className="summon-overlay" onClick={event => {
               if (event.target === event.currentTarget) setStoreUploadOpen(false)

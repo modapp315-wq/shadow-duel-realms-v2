@@ -76,6 +76,11 @@ create policy "Admins update base cards"
   on public.base_cards for update to authenticated
   using ((select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
   with check ((select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+drop policy if exists "Players edit active base cards" on public.base_cards;
+create policy "Players edit active base cards"
+  on public.base_cards for update to authenticated
+  using (is_active)
+  with check (is_active);
 
 drop policy if exists "Players read their profile" on public.player_profiles;
 create policy "Players read their profile"
@@ -119,6 +124,11 @@ create policy "Admins update marketplace cards"
   on public.marketplace_cards for update to authenticated
   using ((select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
   with check ((select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+drop policy if exists "Players edit active marketplace cards" on public.marketplace_cards;
+create policy "Players edit active marketplace cards"
+  on public.marketplace_cards for update to authenticated
+  using (is_active)
+  with check (is_active);
 drop policy if exists "Players remove their own cards" on public.marketplace_cards;
 create policy "Players remove their own cards"
   on public.marketplace_cards for delete to authenticated
@@ -157,6 +167,33 @@ create policy "Players publish card images to their folder"
     bucket_id = 'marketplace-cards'
     and (storage.foldername(name))[1] = (select auth.uid())::text
   );
+drop policy if exists "Players read editable marketplace card images" on storage.objects;
+create policy "Players read editable marketplace card images"
+  on storage.objects for select to authenticated
+  using (
+    bucket_id = 'marketplace-cards'
+    and (
+      (storage.foldername(name))[1] = (select auth.uid())::text
+      or exists (
+        select 1
+        from public.marketplace_cards as cards
+        where cards.image_path = name
+          and cards.is_active
+      )
+    )
+  );
+drop policy if exists "Players replace active marketplace card images" on storage.objects;
+create policy "Players replace active marketplace card images"
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'marketplace-cards'
+    and exists (
+      select 1
+      from public.marketplace_cards as cards
+      where cards.image_path = name
+        and cards.is_active
+    )
+  );
 drop policy if exists "Players update their card images" on storage.objects;
 create policy "Players update their card images"
   on storage.objects for update to authenticated
@@ -167,6 +204,27 @@ create policy "Players update their card images"
   with check (
     bucket_id = 'marketplace-cards'
     and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+drop policy if exists "Players update active marketplace card images" on storage.objects;
+create policy "Players update active marketplace card images"
+  on storage.objects for update to authenticated
+  using (
+    bucket_id = 'marketplace-cards'
+    and exists (
+      select 1
+      from public.marketplace_cards as cards
+      where cards.image_path = name
+        and cards.is_active
+    )
+  )
+  with check (
+    bucket_id = 'marketplace-cards'
+    and exists (
+      select 1
+      from public.marketplace_cards as cards
+      where cards.image_path = name
+        and cards.is_active
+    )
   );
 drop policy if exists "Admins read marketplace card images" on storage.objects;
 create policy "Admins read marketplace card images"
@@ -295,7 +353,11 @@ grant execute on function public.award_player_coins(integer) to authenticated;
 revoke insert on public.player_profiles from authenticated;
 grant select on public.player_profiles to authenticated;
 grant insert (user_id) on public.player_profiles to authenticated;
-grant select, insert, update, delete on public.marketplace_cards to authenticated;
+grant select, insert, delete on public.marketplace_cards to authenticated;
+revoke update on public.marketplace_cards from authenticated;
+grant update (card_data, image_path, price, is_active) on public.marketplace_cards to authenticated;
 grant select on public.player_inventory to authenticated;
 grant select, insert, update on public.player_decks to authenticated;
-grant select, insert, update on public.base_cards to authenticated;
+grant select, insert on public.base_cards to authenticated;
+revoke update on public.base_cards from authenticated;
+grant update (card_data, price, is_active) on public.base_cards to authenticated;
