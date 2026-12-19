@@ -79,8 +79,9 @@ async function cloudFetch<T>(path: string, init: RequestInit = {}, session?: Clo
     const body = await response.text()
     throw new Error(`La solicitud a la base de datos falló (HTTP ${response.status}): ${body.slice(0, 240)}`)
   }
-  if (response.status === 204) return undefined as T
-  return await response.json() as T
+const body = await response.text()
+if (!body) return undefined as T
+return JSON.parse(body) as T
 }
 
 export async function initializeCloudPlayer(): Promise<{ profile: CloudProfile; userId: string }> {
