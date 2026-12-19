@@ -24,7 +24,7 @@ type Card = {
   trapSubtype?: TrapSubtype
 }
 
-type DuelCard = Card & { boardId: number }
+type DuelCard = Card & { boardId: number; position?: 'attack' | 'defense'; faceDown?: boolean }
 type SavedCard = Card & { savedKey: string }
 
 type CardDraft = {
@@ -252,13 +252,18 @@ const CAMPAIGN = [
   { name: 'Templo de Ceniza', enemy: 'Varek', reward: 220, stars: 3 },
   { name: 'La Corona del Vacío', enemy: 'Mordran', reward: 300, stars: 4 },
 ]
+const RIVAL_PORTRAITS = ['🧝', '🦇', '🧙', '👹']
 
 function makeDeck(prefix: number): DuelCard[] {
   const cards = [...CARD_POOL].sort(() => Math.random() - 0.5).slice(0, 7)
   return cards.map((card, index) => ({ ...card, boardId: prefix * 100 + index }))
 }
 
-function CardView({ card, onClick, compact = false, fullSize = false }: { card: DuelCard | Card; onClick?: () => void; compact?: boolean; fullSize?: boolean }) {
+function CardView({ card, onClick, compact = false, fullSize = false, faceDown = false, disabled = false }: { card: DuelCard | Card; onClick?: () => void; compact?: boolean; fullSize?: boolean; faceDown?: boolean; disabled?: boolean }) {
+  if (faceDown) {
+    return <button aria-label="Carta boca abajo" className={`card card-back ${compact ? 'compact' : ''}`} disabled={disabled} onClick={onClick} type="button" />
+  }
+
   const isMonster = isMonsterType(card.cardType)
   const stars = card.level ?? Math.max(1, Math.ceil(card.atk / 700))
   const elementSymbols = ELEMENT_SYMBOLS
@@ -273,7 +278,7 @@ function CardView({ card, onClick, compact = false, fullSize = false }: { card: 
       : CARD_TYPE_LABELS[card.cardType]
 
   return (
-    <button className={`card card-${card.cardType} ${card.cardType === 'spell' ? `spell-${spellSubtype}` : ''} ${card.cardType === 'trap' ? `trap-${trapSubtype}` : ''} ${compact ? 'compact' : ''} ${fullSize ? 'full-size' : ''} element-${card.element.toLowerCase()}`} onClick={onClick} type="button">
+    <button className={`card card-${card.cardType} ${card.cardType === 'spell' ? `spell-${spellSubtype}` : ''} ${card.cardType === 'trap' ? `trap-${trapSubtype}` : ''} ${compact ? 'compact' : ''} ${fullSize ? 'full-size' : ''} element-${card.element.toLowerCase()}`} disabled={disabled} onClick={onClick} type="button">
       <span className="card-heading">
         <span className="card-name">{card.name}</span>
         {isMonster && <span className="card-element" aria-label={card.element} title={card.element}>{elementSymbols[card.element]}</span>}
@@ -302,10 +307,18 @@ function App() {
   const [turn, setTurn] = useState<'player' | 'enemy'>('player')
   const [phase, setPhase] = useState<'Preparación' | 'Batalla'>('Preparación')
   const [playerHand, setPlayerHand] = useState<DuelCard[]>([])
-  const [, setEnemyHand] = useState<DuelCard[]>([])
+  const [enemyHand, setEnemyHand] = useState<DuelCard[]>([])
   const [playerField, setPlayerField] = useState<DuelCard[]>([])
   const [enemyField, setEnemyField] = useState<DuelCard[]>([])
+  const [playerBackrow, setPlayerBackrow] = useState<DuelCard[]>([])
+  const [enemyBackrow, setEnemyBackrow] = useState<DuelCard[]>([])
+  const [playerGraveyard, setPlayerGraveyard] = useState<DuelCard[]>([])
+  const [enemyGraveyard, setEnemyGraveyard] = useState<DuelCard[]>([])
   const [, setPlayerDeck] = useState<DuelCard[]>([])
+  const [summonedThisTurn, setSummonedThisTurn] = useState(false)
+  const [enemySummonedThisTurn, setEnemySummonedThisTurn] = useState(false)
+  const [attackedCardIds, setAttackedCardIds] = useState<number[]>([])
+  const [pendingSummon, setPendingSummon] = useState<DuelCard | null>(null)
   const [log, setLog] = useState('La partida ha comenzado.')
   const [progress, setProgress] = useState(() => Number(localStorage.getItem('shadow-progress') || 0))
   const [coins, setCoins] = useState(() => Number(localStorage.getItem('shadow-coins') || 300))
@@ -517,53 +530,105 @@ function App() {
     const deck = makeDeck(1)
     setPlayerDeck(deck.slice(5))
     setPlayerHand(deck.slice(0, 5))
-    setEnemyHand(makeDeck(2).slice(0, 5))
+    const enemyDeck = makeDeck(2)
+    setEnemyHand(enemyDeck.slice(0, 5))
     setPlayerField([])
     setEnemyField([])
+    setPlayerBackrow([])
+    setEnemyBackrow([])
+    setPlayerGraveyard([])
+    setEnemyGraveyard([])
+    setSummonedThisTurn(false)
+    setEnemySummonedThisTurn(false)
+    setAttackedCardIds([])
+    setPendingSummon(null)
     setLog('Turno de preparación. Invoca a tus guardianes.')
     setScreen('duel')
   }
 
   function summon(card: DuelCard) {
-    if (turn !== 'player' || playerField.length >= 3 || !isMonsterType(card.cardType)) return
-    setPlayerField(current => [...current, card])
-    setPlayerHand(current => current.filter(item => item.boardId !== card.boardId))
-    setLog(`${card.name} fue invocado en posición de ataque.`)
+    if (turn !== 'player' || phase !== 'Preparación' || !isMonsterType(card.cardType)) return
+    if (summonedThisTurn) {
+      setLog('Ya invocaste un monstruo este turno.')
+      return
+    }
+    if (playerField.length >= 5) {
+      setLog('Tus cinco espacios de monstruos están ocupados.')
+      return
+    }
+    setPendingSummon(card)
   }
 
-  function playSpell(card: DuelCard) {
-    if (turn !== 'player') return
+  function completeSummon(position: 'attack' | 'defense') {
+    if (!pendingSummon || turn !== 'player' || phase !== 'Preparación' || summonedThisTurn || playerField.length >= 5) return
+    const card = { ...pendingSummon, position, faceDown: position === 'defense' }
+    setPlayerField(current => [...current, card])
     setPlayerHand(current => current.filter(item => item.boardId !== card.boardId))
+    setSummonedThisTurn(true)
+    setPendingSummon(null)
+    setLog(`${card.name} fue invocado en posición de ${position === 'attack' ? 'ataque, boca arriba' : 'defensa, boca abajo'}.`)
+  }
+
+  function setBackrow(card: DuelCard) {
+    if (turn !== 'player' || phase !== 'Preparación' || isMonsterType(card.cardType)) return
+    if (playerBackrow.length >= 5) {
+      setLog('Tus cinco espacios de mágicas y trampas están ocupados.')
+      return
+    }
+    setPlayerBackrow(current => [...current, { ...card, faceDown: true }])
+    setPlayerHand(current => current.filter(item => item.boardId !== card.boardId))
+    setLog(`${card.name} fue colocada boca abajo en la zona de mágicas y trampas.`)
+  }
+
+  function activateBackrow(card: DuelCard, owner: 'player' | 'enemy') {
+    if (owner !== 'player' || winner) return
+    if (turn !== 'player' && card.cardType !== 'trap') return
+    if (turn === 'player' && phase !== 'Preparación' && phase !== 'Batalla') return
+
+    setPlayerBackrow(current => current.filter(item => item.boardId !== card.boardId))
+    setPlayerGraveyard(current => [...current, card])
     if (card.name === 'Cupula Solar') {
       setPlayerLp(value => Math.min(8000, value + 500))
-      setLog('Cupula Solar restauró 500 LP.')
-    } else {
+      setLog('Cúpula Solar restauró 500 LP y fue al cementerio.')
+    } else if (card.name === 'Tormenta del Norte') {
       setEnemyLp(value => Math.max(0, value - 400))
-      setLog('Tormenta del Norte infligió 400 puntos.')
+      setLog('Tormenta del Norte infligió 400 puntos y fue al cementerio.')
+    } else {
+      setLog(`${card.name} se activó: ${card.effect}`)
     }
   }
 
   function playerAttack(attacker: DuelCard) {
-    if (turn !== 'player' || phase !== 'Batalla') return
+    if (turn !== 'player' || phase !== 'Batalla' || attacker.position !== 'attack' || attackedCardIds.includes(attacker.boardId)) return
+    setAttackedCardIds(current => [...current, attacker.boardId])
     if (enemyField.length === 0) {
       const damage = attacker.atk + (attacker.element === 'Luz' ? 100 : 0)
       setEnemyLp(value => Math.max(0, value - damage))
       setLog(`${attacker.name} infligió ${damage} puntos directos.`)
       return
     }
-    const defender = [...enemyField].sort((a, b) => b.def - a.def)[0]
+    const defender = enemyField[0]
     const attack = attacker.element === 'Luz' && defender.element === 'Oscuridad' ? attacker.atk + 300 : attacker.atk
-    if (attack > defender.def) {
+    const defenderPosition = defender.position ?? 'attack'
+    const defense = defenderPosition === 'attack' ? defender.atk : defender.def
+    if (attack > defense) {
       setEnemyField(current => current.filter(card => card.boardId !== defender.boardId))
-      setEnemyLp(value => Math.max(0, value - (attack - defender.def)))
+      setEnemyGraveyard(current => [...current, defender])
+      if (defenderPosition === 'attack') setEnemyLp(value => Math.max(0, value - (attack - defense)))
       setLog(`${attacker.name} destruyó a ${defender.name}.`)
-    } else if (attack < defender.def) {
-      setPlayerLp(value => Math.max(0, value - (defender.def - attack)))
-      setLog(`${defender.name} resistió el ataque.`)
-    } else {
+    } else if (attack < defense && defenderPosition === 'attack') {
+      setPlayerField(current => current.filter(card => card.boardId !== attacker.boardId))
+      setPlayerGraveyard(current => [...current, attacker])
+      setPlayerLp(value => Math.max(0, value - (defense - attack)))
+      setLog(`${attacker.name} fue destruido por ${defender.name}.`)
+    } else if (attack === defense && defenderPosition === 'attack') {
       setPlayerField(current => current.filter(card => card.boardId !== attacker.boardId))
       setEnemyField(current => current.filter(card => card.boardId !== defender.boardId))
-      setLog('Ambos guardianes fueron destruidos.')
+      setPlayerGraveyard(current => [...current, attacker])
+      setEnemyGraveyard(current => [...current, defender])
+      setLog(`Ambos monstruos fueron destruidos en el combate.`)
+    } else {
+      setLog(`${defender.name} resistió el ataque sin ser destruido.`)
     }
   }
 
@@ -571,50 +636,85 @@ function App() {
     if (turn !== 'player' || winner) return
     setTurn('enemy')
     setPhase('Preparación')
+    setEnemySummonedThisTurn(false)
+    setAttackedCardIds([])
   }
 
   useEffect(() => {
     if (turn !== 'enemy' || winner) return
     const timer = window.setTimeout(() => {
-      let summoned: DuelCard | undefined
-      setEnemyHand(current => {
-        summoned = current.find(card => isMonsterType(card.cardType))
-        if (summoned) setEnemyField(field => field.length < 3 ? [...field, summoned!] : field)
-        return summoned ? current.filter(card => card.boardId !== summoned!.boardId) : current
-      })
-      window.setTimeout(() => {
-        setPhase('Batalla')
-        const attacker = summoned || enemyField.find(card => isMonsterType(card.cardType))
-        if (attacker) {
-          if (playerField.length === 0) {
-            setPlayerLp(value => Math.max(0, value - attacker.atk))
-            setLog(`${CAMPAIGN[stage].enemy} atacó directamente por ${attacker.atk}.`)
-          } else {
-            const defender = [...playerField].sort((a, b) => b.def - a.def)[0]
-            if (attacker.atk > defender.def) {
-              setPlayerField(current => current.filter(card => card.boardId !== defender.boardId))
-              setPlayerLp(value => Math.max(0, value - (attacker.atk - defender.def)))
-              setLog(`${attacker.name} destruyó a ${defender.name}.`)
-            } else if (attacker.atk < defender.def) {
-              setEnemyLp(value => Math.max(0, value - (defender.def - attacker.atk)))
-              setLog(`${defender.name} resistió el ataque.`)
-            }
-          }
-        } else {
-          setLog(`${CAMPAIGN[stage].enemy} pasó sin atacar.`)
+      const nextEnemyHand = [...enemyHand]
+      const nextEnemyField = [...enemyField]
+      const nextEnemyBackrow = [...enemyBackrow]
+      const nextEnemyGraveyard = [...enemyGraveyard]
+      const nextPlayerField = [...playerField]
+      const nextPlayerGraveyard = [...playerGraveyard]
+      const summoned = !enemySummonedThisTurn && nextEnemyField.length < 5
+        ? nextEnemyHand.find(card => isMonsterType(card.cardType))
+        : undefined
+      if (summoned) {
+        nextEnemyField.push({ ...summoned, position: 'attack', faceDown: false })
+        nextEnemyHand.splice(nextEnemyHand.findIndex(card => card.boardId === summoned.boardId), 1)
+      }
+
+      const backrowCard = nextEnemyHand.find(card => !isMonsterType(card.cardType))
+      if (backrowCard && nextEnemyBackrow.length < 5) {
+        nextEnemyBackrow.push({ ...backrowCard, faceDown: true })
+        nextEnemyHand.splice(nextEnemyHand.findIndex(card => card.boardId === backrowCard.boardId), 1)
+      }
+
+      let remainingPlayerLp = playerLp
+      const attackers = nextEnemyField.filter(card => card.position !== 'defense')
+      attackers.forEach(attacker => {
+        const defender = nextPlayerField[0]
+        if (!defender) {
+          remainingPlayerLp = Math.max(0, remainingPlayerLp - attacker.atk)
+          setLog(`${CAMPAIGN[stage].enemy} atacó directamente con ${attacker.name} por ${attacker.atk}.`)
+          return
         }
-        setTurn('player')
-        setPhase('Preparación')
-        setPlayerDeck(current => {
-          if (current.length === 0) return current
-          const [next, ...rest] = current
-          setPlayerHand(hand => [...hand, next])
-          return rest
-        })
-      }, 900)
-    }, 700)
+        const defenderPosition = defender.position ?? 'attack'
+        const defense = defenderPosition === 'attack' ? defender.atk : defender.def
+        if (attacker.atk > defense) {
+          nextPlayerField.shift()
+          nextPlayerGraveyard.push(defender)
+          if (defenderPosition === 'attack') remainingPlayerLp = Math.max(0, remainingPlayerLp - (attacker.atk - defense))
+          setLog(`${attacker.name} destruyó a ${defender.name}.`)
+        } else if (attacker.atk < defense && defenderPosition === 'attack') {
+          nextEnemyField.splice(nextEnemyField.findIndex(card => card.boardId === attacker.boardId), 1)
+          nextEnemyGraveyard.push(attacker)
+          remainingPlayerLp = Math.max(0, remainingPlayerLp - (defense - attacker.atk))
+          setLog(`${defender.name} destruyó a ${attacker.name}.`)
+        } else if (attacker.atk === defense && defenderPosition === 'attack') {
+          nextPlayerField.shift()
+          nextPlayerGraveyard.push(defender)
+          nextEnemyField.splice(nextEnemyField.findIndex(card => card.boardId === attacker.boardId), 1)
+          nextEnemyGraveyard.push(attacker)
+          setLog(`Ambos monstruos fueron destruidos en el combate.`)
+        }
+      })
+
+      setEnemyHand(nextEnemyHand)
+      setEnemyField(nextEnemyField)
+      setEnemyBackrow(nextEnemyBackrow)
+      setEnemyGraveyard(nextEnemyGraveyard)
+      setPlayerField(nextPlayerField)
+      setPlayerGraveyard(nextPlayerGraveyard)
+      setPlayerLp(remainingPlayerLp)
+      setTurn('player')
+      setPhase('Preparación')
+      setSummonedThisTurn(false)
+      setEnemySummonedThisTurn(true)
+      setAttackedCardIds([])
+      setPlayerDeck(current => {
+        if (current.length === 0) return current
+        const [next, ...rest] = current
+        setPlayerHand(hand => [...hand, next])
+        return rest
+      })
+      if (attackers.length === 0) setLog(`${CAMPAIGN[stage].enemy} pasó sin atacar.`)
+    }, 1200)
     return () => window.clearTimeout(timer)
-  }, [turn, winner])
+  }, [turn, winner, enemyHand, enemyField, enemyBackrow, enemyGraveyard, playerField, playerGraveyard, playerLp, enemySummonedThisTurn, stage])
 
   useEffect(() => {
     if (!winner) return
@@ -858,36 +958,86 @@ function App() {
           <aside className="duel-sidebar">
             <button onClick={() => setScreen('campaign')} type="button">← CAMPAÑA</button>
             <p>DESAFÍO</p><h3>{CAMPAIGN[stage].name}</h3>
-            <div className="duelist"><div className="avatar">{CAMPAIGN[stage].enemy[0]}</div>
+            <div className="duelist"><div className="avatar" aria-hidden="true">{RIVAL_PORTRAITS[stage]}</div>
               <div><span>RIVAL</span><b>{CAMPAIGN[stage].enemy}</b></div></div>
           </aside>
           <div className="duel-board">
-            <div className="life-row enemy-life"><span>LP</span><b>{enemyLp.toLocaleString()}</b>
+            <div className="rival-banner">
+              <div className="rival-avatar" aria-hidden="true">{RIVAL_PORTRAITS[stage]}</div>
+              <div><span>OPONENTE · IA</span><b>{CAMPAIGN[stage].enemy}</b><small>{CAMPAIGN[stage].name}</small></div>
+            </div>
+            <div className="life-row enemy-life">
+              <div className="grave-pile"><b>CEMENTERIO</b><span>{enemyGraveyard.length} cartas</span>
+                <small>{enemyGraveyard.slice(-2).map(card => card.name).join(' · ') || 'Vacío'}</small></div>
+              <span>LP</span><b>{enemyLp.toLocaleString()}</b>
               <div className="life-bar"><i style={{ width: `${enemyLp / 80}%` }}></i></div></div>
-            <div className="field enemy-field">
-              {enemyField.map(card => <div className="board-slot filled" key={card.boardId}><CardView card={card} compact /></div>)}
-              {Array.from({ length: Math.max(0, 3 - enemyField.length) }).map((_, index) => <div className="board-slot" key={index}></div>)}
+            <div className="field monster-field enemy-field" aria-label="Cinco zonas de monstruos del rival">
+              {Array.from({ length: 5 }, (_, index) => {
+                const card = enemyField[index]
+                return <div className={`board-slot ${card?.position === 'defense' ? 'defense-slot' : ''} ${card ? 'filled' : ''}`} key={index}>
+                  {card && <CardView card={card} compact faceDown={card.faceDown} />}
+                </div>
+              })}
+            </div>
+            <div className="field backrow-field enemy-backrow" aria-label="Cinco zonas de mágicas y trampas del rival">
+              {Array.from({ length: 5 }, (_, index) => {
+                const card = enemyBackrow[index]
+                return <div className={`board-slot ${card ? 'filled' : ''}`} key={index}>
+                  {card && <CardView card={card} compact faceDown />}
+                </div>
+              })}
             </div>
             <div className={`phase-bar ${turn}`}><span>{turn === 'player' ? 'TU TURNO' : 'TURNO ENEMIGO'}</span><b>{phase}</b></div>
-            <div className="field player-field">
-              {playerField.map(card => <div className="board-slot filled" key={card.boardId}>
-                <CardView card={card} compact onClick={() => playerAttack(card)} /></div>)}
-              {Array.from({ length: Math.max(0, 3 - playerField.length) }).map((_, index) => <div className="board-slot" key={index}></div>)}
+            <div className="field monster-field player-field" aria-label="Cinco zonas de monstruos del jugador">
+              {Array.from({ length: 5 }, (_, index) => {
+                const card = playerField[index]
+                const hasAttacked = card ? attackedCardIds.includes(card.boardId) : false
+                return <div className={`board-slot ${card?.position === 'defense' ? 'defense-slot' : ''} ${card ? 'filled' : ''} ${hasAttacked ? 'has-attacked' : ''}`} key={index}>
+                  {card && <CardView card={card} compact faceDown={card.faceDown} disabled={card.position !== 'attack' || turn !== 'player' || phase !== 'Batalla' || hasAttacked} onClick={() => playerAttack(card)} />}
+                </div>
+              })}
             </div>
-            <div className="life-row player-life"><span>LP</span><b>{playerLp.toLocaleString()}</b>
+            <div className="field backrow-field player-backrow" aria-label="Cinco zonas de mágicas y trampas del jugador">
+              {Array.from({ length: 5 }, (_, index) => {
+                const card = playerBackrow[index]
+                return <div className={`board-slot ${card ? 'filled' : ''}`} key={index}>
+                  {card && <CardView card={card} compact faceDown onClick={() => activateBackrow(card, 'player')} />}
+                </div>
+              })}
+            </div>
+            <div className="life-row player-life">
+              <div className="grave-pile"><b>CEMENTERIO</b><span>{playerGraveyard.length} cartas</span>
+                <small>{playerGraveyard.slice(-2).map(card => card.name).join(' · ') || 'Vacío'}</small></div>
+              <span>LP</span><b>{playerLp.toLocaleString()}</b>
               <div className="life-bar"><i style={{ width: `${playerLp / 80}%` }}></i></div></div>
           </div>
           <aside className="hand-panel">
             <div className="phase-actions">
               {phase === 'Preparación'
-                ? <button type="button" onClick={() => setPhase('Batalla')}>FASE BATALLA</button>
+                ? <button type="button" disabled={turn !== 'player'} onClick={() => setPhase('Batalla')}>FASE BATALLA</button>
                 : <button type="button" onClick={endTurn}>TERMINAR TURNO</button>}
             </div>
             <p>MANO · {playerHand.length}</p>
             <div className="hand">{playerHand.map(card => <CardView key={card.boardId} card={card}
-              onClick={() => ['spell', 'trap'].includes(card.cardType) ? playSpell(card) : summon(card)} />)}</div>
+              disabled={turn !== 'player' || phase !== 'Preparación'}
+              onClick={() => isMonsterType(card.cardType) ? summon(card) : setBackrow(card)} />)}</div>
+            <p className="duel-rule-hint">Monstruos: {playerField.length}/5 · Mágicas/Trampas: {playerBackrow.length}/5</p>
             <div className="battle-log"><span>REGISTRO</span><p>{log}</p></div>
           </aside>
+          {pendingSummon && (
+            <div className="summon-overlay" role="presentation">
+              <section className="summon-dialog" role="dialog" aria-modal="true" aria-labelledby="summon-title">
+                <p className="eyebrow">INVOCACIÓN</p>
+                <h2 id="summon-title">{pendingSummon.name}</h2>
+                <p>Elige la posición antes de invocar. Solo puedes invocar un monstruo por turno.</p>
+                <div>
+                  <button type="button" onClick={() => completeSummon('attack')}>ATAQUE · BOCA ARRIBA</button>
+                  <button type="button" onClick={() => completeSummon('defense')}>DEFENSA · BOCA ABAJO</button>
+                </div>
+                <button className="summon-cancel" type="button" onClick={() => setPendingSummon(null)}>CANCELAR</button>
+              </section>
+            </div>
+          )}
           {winner && (
             <div className="result-overlay"><div className="result-card">
               <span>{winner === 'player' ? 'VICTORIA' : 'DERROTA'}</span>
