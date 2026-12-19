@@ -184,7 +184,8 @@
 .card:not(.card-spell):not(.card-trap).element-fuego .card-art { background:radial-gradient(circle at 50% 60%,#ffb251,#ac3827 36%,#251723 78%); }
 .card:not(.card-spell):not(.card-trap).element-agua .card-art { background:radial-gradient(circle at 50% 40%,#b1e6e9,#378aab 38%,#142b46 78%); }
 .card:not(.card-spell):not(.card-trap).element-tierra .card-art { background:radial-gradient(circle at 50% 40%,#d1c38a,#77814b 38%,#30291e 78%); }
-.card:not(.card-spell):not(.card-trap).element-sombra .card-art { background:radial-gradient(circle at 50% 40%,#b68bd7,#603c83 38%,#161421 78%); }
+.card:not(.card-spell):not(.card-trap).element-oscuridad .card-art { background:radial-gradient(circle at 50% 40%,#b68bd7,#603c83 38%,#161421 78%); }
+.card:not(.card-spell):not(.card-trap).element-divinidad .card-art { background:radial-gradient(circle at 50% 40%,#fff5b2,#c8a342 38%,#4a321d 78%); }
 .card:not(.card-spell):not(.card-trap).element-viento .card-art { background:radial-gradient(circle at 50% 40%,#c7e4c2,#5e9d8c 38%,#1b2b39 78%); }
 .card.compact { width:118px;height:auto;aspect-ratio:1388 / 2048;padding:7px;grid-template-rows:20px 10px minmax(0,1fr) 10px 49px;gap:2px; }
 .card.compact .card-name { font-size:9px; }
@@ -223,6 +224,9 @@
 .editor-fields input[type=file] { padding:8px;font-size:10px; }
 .editor-fields textarea { resize:vertical;line-height:1.5; }
 .editor-fields .editor-wide { grid-column:1/-1; }
+.editor-code-group { display:flex;align-items:end;gap:10px; }
+.editor-code-group label { flex:1; }
+.editor-code-group > span { padding-bottom:9px;color:#d0bb8b;font-size:18px; }
 .editor-fields small { color:#99948a;font-size:9px;letter-spacing:0; }
 .remove-art { justify-self:start;border:0;background:none;color:#d6a4a0;text-decoration:underline;font-size:10px; }
 .editor-preview { position:sticky;top:18px;display:flex;flex-direction:column;align-items:center;gap:14px;padding:20px 14px;border:1px solid rgba(176,148,98,.22);background:rgba(13,15,22,.86); }

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 
 type CardType = 'normal' | 'effect' | 'fusion' | 'ritual' | 'synchro' | 'xyz' | 'link' | 'pendulum' | 'spell' | 'trap'
-type Element = 'Viento' | 'Fuego' | 'Agua' | 'Tierra' | 'Luz' | 'Sombra'
+type Element = 'Oscuridad' | 'Divinidad' | 'Tierra' | 'Fuego' | 'Luz' | 'Agua' | 'Viento'
 type SpellSubtype = 'normal' | 'continuous' | 'quick-play' | 'field' | 'equip' | 'ritual'
 type TrapSubtype = 'normal' | 'continuous' | 'counter'
 
@@ -76,7 +76,45 @@ const TRAP_SUBTYPES: Record<TrapSubtype, { label: string; icon: string }> = {
   counter: { label: 'Trampa de contraefecto', icon: '↗' },
 }
 
-const CARD_ELEMENTS: Element[] = ['Viento', 'Fuego', 'Agua', 'Tierra', 'Luz', 'Sombra']
+const CARD_ELEMENTS: Element[] = ['Oscuridad', 'Divinidad', 'Tierra', 'Fuego', 'Luz', 'Agua', 'Viento']
+const LEGACY_CARD_ELEMENTS = ['Sombra']
+const ELEMENT_SYMBOLS: Record<Element, string> = {
+  Oscuridad: '闇',
+  Divinidad: '神',
+  Tierra: '地',
+  Fuego: '炎',
+  Luz: '光',
+  Agua: '水',
+  Viento: '風',
+}
+const MONSTER_RACES = [
+  'Aqua',
+  'Bestia',
+  'Bestia alada',
+  'Bestia divina',
+  'Bestia guerrera',
+  'Ciberso',
+  'Dinosaurio',
+  'Demonio',
+  'Dragón',
+  'Hada',
+  'Ilusión',
+  'Insecto',
+  'Máquina',
+  'Pez',
+  'Piro',
+  'Planta',
+  'Psíquico',
+  'Reptil',
+  'Roca',
+  'Serpiente marina',
+  'Trueno',
+  'Guerrero',
+  'Zombi',
+  'Wyrm',
+  'Lanzador de conjuros',
+  'Dios creador',
+] as const
 const SPELL_SUBTYPE_KEYS = Object.keys(SPELL_SUBTYPES) as SpellSubtype[]
 const TRAP_SUBTYPE_KEYS = Object.keys(TRAP_SUBTYPES) as TrapSubtype[]
 const CARD_STORAGE_KEY = 'shadow-custom-cards'
@@ -103,6 +141,16 @@ function createEmptyDraft(): CardDraft {
   }
 }
 
+function normalizeElement(element: string): Element {
+  return element === 'Sombra' ? 'Oscuridad' : CARD_ELEMENTS.find(option => option === element) ?? 'Luz'
+}
+
+function splitCardCode(code: string) {
+  const separatorIndex = code.lastIndexOf('-')
+  if (separatorIndex < 0) return { prefix: code, number: '' }
+  return { prefix: code.slice(0, separatorIndex), number: code.slice(separatorIndex + 1) }
+}
+
 function isSavedCard(value: unknown): value is SavedCard {
   if (!value || typeof value !== 'object') return false
   const card = value as Record<string, unknown>
@@ -111,7 +159,7 @@ function isSavedCard(value: unknown): value is SavedCard {
     && typeof card.cardType === 'string'
     && Object.hasOwn(CARD_TYPE_LABELS, card.cardType)
     && typeof card.element === 'string'
-    && CARD_ELEMENTS.some(element => element === card.element)
+    && (CARD_ELEMENTS.some(element => element === card.element) || LEGACY_CARD_ELEMENTS.some(element => element === card.element))
     && typeof card.atk === 'number'
     && typeof card.def === 'number'
     && typeof card.effect === 'string'
@@ -130,7 +178,7 @@ function loadCardLibrary(): CardLibrary {
     if (!Array.isArray(parsed) || !parsed.every(isSavedCard)) {
       throw new Error('El archivo local de cartas tiene un formato no válido.')
     }
-    return { cards: parsed, error: '' }
+    return { cards: parsed.map(card => ({ ...card, element: normalizeElement(card.element) })), error: '' }
   } catch (error) {
     console.error('No se pudieron cargar las cartas guardadas.', error)
     return { cards: [], error: 'No se pudieron cargar las cartas guardadas de este navegador.' }
@@ -177,11 +225,11 @@ function resizeCardArt(file: File): Promise<string> {
 }
 
 const CARD_POOL: Card[] = [
-  { id: 1, name: 'Leon del Alba', cardType: 'effect', element: 'Luz', atk: 1800, def: 1400, glyph: '☀', effect: '+300 ATQ contra Sombra' },
+  { id: 1, name: 'Leon del Alba', cardType: 'effect', element: 'Luz', atk: 1800, def: 1400, glyph: '☀', effect: '+300 ATQ contra Oscuridad' },
   { id: 2, name: 'Dragon Carbon', cardType: 'normal', element: 'Fuego', atk: 2100, def: 1100, glyph: '◆', effect: 'Un antiguo guardian de las llamas.' },
   { id: 3, name: 'Serpiente Niebla', cardType: 'normal', element: 'Agua', atk: 1500, def: 1600, glyph: '◈', effect: 'Se desliza entre la bruma del valle.' },
   { id: 4, name: 'Golem del Valle', cardType: 'normal', element: 'Tierra', atk: 1700, def: 2200, glyph: '▲', effect: 'Protector de las ruinas olvidadas.' },
-  { id: 5, name: 'Cuervo Eclipse', cardType: 'normal', element: 'Sombra', atk: 1900, def: 1200, glyph: '◉', effect: 'Su vuelo anuncia la noche.' },
+  { id: 5, name: 'Cuervo Eclipse', cardType: 'normal', element: 'Oscuridad', atk: 1900, def: 1200, glyph: '◉', effect: 'Su vuelo anuncia la noche.' },
   { id: 6, name: 'Halcon Celeste', cardType: 'normal', element: 'Viento', atk: 1600, def: 1300, glyph: '✦', effect: 'Vigila los cielos del reino.' },
   { id: 7, name: 'Fenix Ceniza', cardType: 'normal', element: 'Fuego', atk: 2400, def: 1000, glyph: '♨', effect: 'Renace entre brasas antiguas.' },
   { id: 8, name: 'Tortuga de Cristal', cardType: 'normal', element: 'Agua', atk: 1200, def: 2500, glyph: '❖', effect: 'Su caparazon refleja la luz.' },
@@ -205,7 +253,7 @@ function CardView({ card, onClick, compact = false, fullSize = false }: { card: 
   const descriptionTextRef = useRef<HTMLSpanElement>(null)
   const isMonster = isMonsterType(card.cardType)
   const stars = card.level ?? Math.max(1, Math.ceil(card.atk / 700))
-  const elementSymbols = { Viento: '〰', Fuego: '♨', Agua: '◌', Tierra: '◆', Luz: '☼', Sombra: '◉' }
+  const elementSymbols = ELEMENT_SYMBOLS
   const spellSubtype = card.spellSubtype ?? 'normal'
   const spellInfo = SPELL_SUBTYPES[spellSubtype]
   const trapSubtype = card.trapSubtype ?? 'normal'
@@ -242,7 +290,7 @@ function CardView({ card, onClick, compact = false, fullSize = false }: { card: 
     <button className={`card card-${card.cardType} ${card.cardType === 'spell' ? `spell-${spellSubtype}` : ''} ${card.cardType === 'trap' ? `trap-${trapSubtype}` : ''} ${compact ? 'compact' : ''} ${fullSize ? 'full-size' : ''} element-${card.element.toLowerCase()}`} onClick={onClick} type="button">
       <span className="card-heading">
         <span className="card-name">{card.name}</span>
-        {isMonster && <span className="card-element" title={card.element}>{elementSymbols[card.element]}</span>}
+        {isMonster && <span className="card-element" aria-label={card.element} title={card.element}>{elementSymbols[card.element]}</span>}
         {card.cardType === 'spell' && spellInfo.icon && <span className="card-kind" aria-label={spellInfo.label} title={spellInfo.label}>{spellInfo.icon}</span>}
         {card.cardType === 'trap' && trapInfo.icon && <span className="card-kind" aria-label={trapInfo.label} title={trapInfo.label}>{trapInfo.icon}</span>}
       </span>
@@ -361,6 +409,18 @@ function App() {
     }
 
     const monster = isMonsterType(draft.cardType)
+    if (monster && !MONSTER_RACES.some(race => race === draft.race)) {
+      setEditorError('Selecciona un tipo de criatura válido.')
+      return
+    }
+
+    const cardCode = draft.cardCode.trim()
+    const { prefix, number } = splitCardCode(cardCode)
+    if (cardCode.includes('-') && (!/^[a-z]+$/i.test(prefix) || !/^\d+$/.test(number))) {
+      setEditorError('El código debe tener letras en la primera parte y números después del guion.')
+      return
+    }
+
     const atk = monster ? Number(draft.atk) : 0
     const def = monster ? Number(draft.def) : 0
     const level = monster ? Number(draft.level) : 0
@@ -386,7 +446,7 @@ function App() {
           : TRAP_SUBTYPES[draft.trapSubtype].label,
       effect,
       glyph: previous?.glyph ?? '✦',
-      cardCode: draft.cardCode.trim() || `SR-${String(savedCards.length + 1).padStart(4, '0')}`,
+      cardCode: cardCode || `SR-${String(savedCards.length + 1).padStart(4, '0')}`,
       rarity: draft.rarity,
       artData: draft.artData || undefined,
       spellSubtype: draft.cardType === 'spell' ? draft.spellSubtype : undefined,
@@ -407,9 +467,11 @@ function App() {
     setDraft({
       name: card.name,
       cardType: card.cardType,
-      element: card.element,
+      element: normalizeElement(card.element),
       level: String(card.level ?? 1),
-      race: isMonsterType(card.cardType) ? card.race ?? '' : '',
+      race: isMonsterType(card.cardType)
+        ? MONSTER_RACES.find(race => race === card.race) ?? 'Guerrero'
+        : '',
       atk: String(card.atk),
       def: String(card.def),
       effect: card.effect,
@@ -504,7 +566,7 @@ function App() {
       return
     }
     const defender = [...enemyField].sort((a, b) => b.def - a.def)[0]
-    const attack = attacker.element === 'Luz' && defender.element === 'Sombra' ? attacker.atk + 300 : attacker.atk
+    const attack = attacker.element === 'Luz' && defender.element === 'Oscuridad' ? attacker.atk + 300 : attacker.atk
     if (attack > defender.def) {
       setEnemyField(current => current.filter(card => card.boardId !== defender.boardId))
       setEnemyLp(value => Math.max(0, value - (attack - defender.def)))
@@ -679,11 +741,14 @@ function App() {
                   <>
                     <label>Atributo
                       <select value={draft.element} onChange={event => setDraft(current => ({ ...current, element: event.target.value as Element }))}>
-                        {CARD_ELEMENTS.map(element => <option key={element} value={element}>{element}</option>)}
+                        {CARD_ELEMENTS.map(element => <option key={element} value={element}>{ELEMENT_SYMBOLS[element]} {element.toUpperCase()}</option>)}
                       </select>
                     </label>
                     <label>Tipo de criatura
-                      <input value={draft.race} maxLength={28} onChange={event => setDraft(current => ({ ...current, race: event.target.value }))} placeholder="Ej. Hechicero" />
+                      <select value={draft.race} onChange={event => setDraft(current => ({ ...current, race: event.target.value }))} required>
+                        <option value="">Selecciona un tipo</option>
+                        {MONSTER_RACES.map(race => <option key={race} value={race}>{race}</option>)}
+                      </select>
                     </label>
                   </>
                 )}
@@ -707,9 +772,34 @@ function App() {
                     </label>
                   </>
                 )}
-                <label>Código de carta
-                  <input value={draft.cardCode} maxLength={24} onChange={event => setDraft(current => ({ ...current, cardCode: event.target.value }))} placeholder="Se asigna automáticamente" />
-                </label>
+                <div className="editor-code-group editor-wide">
+                  <label>Letras del código
+                    <input
+                      value={splitCardCode(draft.cardCode).prefix}
+                      maxLength={8}
+                      onChange={event => setDraft(current => {
+                        const { number } = splitCardCode(current.cardCode)
+                        return { ...current, cardCode: `${event.target.value}-${number}` }
+                      })}
+                      placeholder="SR"
+                      title="Usa solo letras."
+                    />
+                  </label>
+                  <span aria-hidden="true">-</span>
+                  <label>Números del código
+                    <input
+                      value={splitCardCode(draft.cardCode).number}
+                      maxLength={8}
+                      inputMode="numeric"
+                      onChange={event => setDraft(current => {
+                        const { prefix } = splitCardCode(current.cardCode)
+                        return { ...current, cardCode: `${prefix}-${event.target.value}` }
+                      })}
+                      placeholder="0001"
+                      title="Usa solo números."
+                    />
+                  </label>
+                </div>
                 <label className="editor-wide">Descripción / efecto
                   <textarea value={draft.effect} maxLength={320} rows={4} onChange={event => setDraft(current => ({ ...current, effect: event.target.value }))} placeholder="Escribe aquí la descripción o el efecto de la carta." required />
                 </label>
