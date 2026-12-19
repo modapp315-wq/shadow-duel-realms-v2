@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 
 type CardType = 'normal' | 'effect' | 'fusion' | 'ritual' | 'synchro' | 'xyz' | 'link' | 'pendulum' | 'spell' | 'trap'
@@ -202,6 +202,7 @@ function makeDeck(prefix: number): DuelCard[] {
 }
 
 function CardView({ card, onClick, compact = false, fullSize = false }: { card: DuelCard | Card; onClick?: () => void; compact?: boolean; fullSize?: boolean }) {
+  const descriptionTextRef = useRef<HTMLSpanElement>(null)
   const isMonster = isMonsterType(card.cardType)
   const stars = card.level ?? Math.max(1, Math.ceil(card.atk / 700))
   const elementSymbols = { Viento: '〰', Fuego: '♨', Agua: '◌', Tierra: '◆', Luz: '☼', Sombra: '◉' }
@@ -214,6 +215,28 @@ function CardView({ card, onClick, compact = false, fullSize = false }: { card: 
     : card.cardType === 'trap'
       ? trapInfo.label
       : CARD_TYPE_LABELS[card.cardType]
+
+  useLayoutEffect(() => {
+    const text = descriptionTextRef.current
+    const container = text?.parentElement
+    if (!text || !container) return
+
+    const fitText = () => {
+      text.style.fontSize = ''
+      let fontSize = Number.parseFloat(window.getComputedStyle(text).fontSize)
+      const minimumFontSize = fullSize ? 6 : 2
+
+      while (fontSize > minimumFontSize && text.scrollHeight > text.clientHeight) {
+        fontSize = Math.max(minimumFontSize, fontSize - 0.25)
+        text.style.fontSize = `${fontSize}px`
+      }
+    }
+
+    fitText()
+    const observer = new ResizeObserver(fitText)
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [card.effect, compact, fullSize])
 
   return (
     <button className={`card card-${card.cardType} ${card.cardType === 'spell' ? `spell-${spellSubtype}` : ''} ${card.cardType === 'trap' ? `trap-${trapSubtype}` : ''} ${compact ? 'compact' : ''} ${fullSize ? 'full-size' : ''} element-${card.element.toLowerCase()}`} onClick={onClick} type="button">
@@ -228,7 +251,7 @@ function CardView({ card, onClick, compact = false, fullSize = false }: { card: 
       <span className="card-code">{card.cardCode || 'SHADOW REALMS'} · {(isMonster ? card.rarity || 'Común' : typeDescription).toUpperCase()}</span>
       <span className="card-description">
         <b>[{isMonster ? card.race || 'Guardián' : typeDescription.toUpperCase()}]</b>
-        <span>{card.effect}</span>
+        <span ref={descriptionTextRef}>{card.effect}</span>
         {isMonster && <em>ATQ/{card.atk} · DEF/{card.def}</em>}
       </span>
     </button>
