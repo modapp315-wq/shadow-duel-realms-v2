@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 
 type CardType = 'normal' | 'effect' | 'fusion' | 'ritual' | 'synchro' | 'xyz' | 'link' | 'pendulum' | 'spell' | 'trap'
@@ -26,6 +26,7 @@ type Card = {
 
 type DuelCard = Card & { boardId: number; position?: 'attack' | 'defense'; faceDown?: boolean }
 type SavedCard = Card & { savedKey: string }
+type CardAction = 'attack' | 'defense' | 'activate' | 'set'
 
 type CardDraft = {
   name: string
@@ -127,6 +128,8 @@ const MONSTER_RACES = [
 const SPELL_SUBTYPE_KEYS = Object.keys(SPELL_SUBTYPES) as SpellSubtype[]
 const TRAP_SUBTYPE_KEYS = Object.keys(TRAP_SUBTYPES) as TrapSubtype[]
 const CARD_STORAGE_KEY = 'shadow-custom-cards'
+const DECK_STORAGE_KEY = 'shadow-active-deck'
+const DEFEATED_STORAGE_KEY = 'shadow-defeated-rivals'
 
 function isMonsterType(cardType: CardType) {
   return cardType !== 'spell' && cardType !== 'trap'
@@ -247,16 +250,30 @@ const CARD_POOL: Card[] = [
 ]
 
 const CAMPAIGN = [
-  { name: 'La Pradera Antigua', enemy: 'Kael', reward: 100, stars: 1 },
-  { name: 'Las Catacumbas', enemy: 'Nyx', reward: 150, stars: 2 },
-  { name: 'Templo de Ceniza', enemy: 'Varek', reward: 220, stars: 3 },
-  { name: 'La Corona del Vacío', enemy: 'Mordran', reward: 300, stars: 4 },
+  { name: 'La Pradera Antigua', enemy: 'Kael', reward: 100, stars: 1, story: 'Kael fue una vez el guardián de los caminos del reino. Tras encontrar un sello antiguo, juró proteger la pradera incluso de quienes antes fueron sus aliados.' },
+  { name: 'Las Catacumbas', enemy: 'Nyx', reward: 150, stars: 2, story: 'Nyx explora las catacumbas en busca de secretos que la historia olvidó. Sus criaturas de sombra defienden cada pasillo y cada fragmento del sello.' },
+  { name: 'Templo de Ceniza', enemy: 'Varek', reward: 220, stars: 3, story: 'Varek dirige el templo donde las llamas nunca se apagan. Cree que solo quien domine el fuego merece decidir el futuro de los reinos.' },
+  { name: 'La Corona del Vacío', enemy: 'Mordran', reward: 300, stars: 4, story: 'Mordran reúne los sellos para abrir el portal del Vacío. Su poder amenaza con borrar los límites entre todos los mundos.' },
 ]
-const RIVAL_PORTRAITS = ['🧝', '🦇', '🧙', '👹']
+const RIVAL_ART_FILES = ['kael.svg', 'nyx.svg', 'varek.svg', 'mordran.svg']
 
-function makeDeck(prefix: number): DuelCard[] {
-  const cards = [...CARD_POOL].sort(() => Math.random() - 0.5).slice(0, 7)
+function rivalImage(index: number) {
+  return `${import.meta.env.BASE_URL}duelistas/${RIVAL_ART_FILES[index]}`
+}
+
+function makeDeck(prefix: number, source: Card[] = CARD_POOL): DuelCard[] {
+  const cards = [...source].sort(() => Math.random() - 0.5)
   return cards.map((card, index) => ({ ...card, boardId: prefix * 100 + index }))
+}
+
+function loadStoredList<T extends string | number>(key: string, fallback: T[], expectedType: 'string' | 'number'): T[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(key) ?? 'null')
+    return Array.isArray(stored) ? stored.filter((value): value is T => typeof value === expectedType) : fallback
+  } catch (error) {
+    console.error(`No se pudo cargar ${key}.`, error)
+    return fallback
+  }
 }
 
 function CardView({ card, onClick, compact = false, fullSize = false, faceDown = false, disabled = false }: { card: DuelCard | Card; onClick?: () => void; compact?: boolean; fullSize?: boolean; faceDown?: boolean; disabled?: boolean }) {
@@ -300,8 +317,11 @@ function CardView({ card, onClick, compact = false, fullSize = false, faceDown =
 export default App
 
 function App() {
-  const [screen, setScreen] = useState<'menu' | 'campaign' | 'duel' | 'editor'>('menu')
+  const [screen, setScreen] = useState<'menu' | 'campaign' | 'duelNow' | 'deck' | 'duel' | 'editor'>('menu')
+  const [screenHistory, setScreenHistory] = useState<Array<'menu' | 'campaign' | 'duelNow' | 'deck' | 'duel' | 'editor'>>([])
   const [stage, setStage] = useState(0)
+  const [campaignSelection, setCampaignSelection] = useState<number | null>(null)
+  const [duelNowSelection, setDuelNowSelection] = useState<number | null>(null)
   const [playerLp, setPlayerLp] = useState(8000)
   const [enemyLp, setEnemyLp] = useState(8000)
   const [turn, setTurn] = useState<'player' | 'enemy'>('player')
@@ -314,13 +334,22 @@ function App() {
   const [enemyBackrow, setEnemyBackrow] = useState<DuelCard[]>([])
   const [playerGraveyard, setPlayerGraveyard] = useState<DuelCard[]>([])
   const [enemyGraveyard, setEnemyGraveyard] = useState<DuelCard[]>([])
-  const [, setPlayerDeck] = useState<DuelCard[]>([])
+  const [playerDeck, setPlayerDeck] = useState<DuelCard[]>([])
   const [summonedThisTurn, setSummonedThisTurn] = useState(false)
   const [enemySummonedThisTurn, setEnemySummonedThisTurn] = useState(false)
   const [attackedCardIds, setAttackedCardIds] = useState<number[]>([])
-  const [pendingSummon, setPendingSummon] = useState<DuelCard | null>(null)
+  const [pendingCardAction, setPendingCardAction] = useState<{ card: DuelCard; actions: CardAction[] } | null>(null)
   const [log, setLog] = useState('La partida ha comenzado.')
   const [progress, setProgress] = useState(() => Number(localStorage.getItem('shadow-progress') || 0))
+  const [defeatedRivals, setDefeatedRivals] = useState(() => loadStoredList(
+    DEFEATED_STORAGE_KEY,
+    Array.from({ length: Number(localStorage.getItem('shadow-progress') || 0) }, (_, index) => index),
+    'number',
+  ))
+  const [activeDeckKeys, setActiveDeckKeys] = useState(() => loadStoredList(DECK_STORAGE_KEY, CARD_POOL.map(card => `base:${card.id}`), 'string'))
+  const [deckNotice, setDeckNotice] = useState('')
+  const [deckCardPrompt, setDeckCardPrompt] = useState<{ card: Card; key: string; add: boolean } | null>(null)
+  const resultProcessed = useRef(false)
   const [coins, setCoins] = useState(() => Number(localStorage.getItem('shadow-coins') || 300))
   const [cardLibrary, setCardLibrary] = useState<CardLibrary>(loadCardLibrary)
   const savedCards = cardLibrary.cards
@@ -329,6 +358,47 @@ function App() {
   const [editingKey, setEditingKey] = useState<string | null>(null)
   const [editorError, setEditorError] = useState(cardLibrary.error)
   const [editorNotice, setEditorNotice] = useState('')
+
+  const cardCatalog = useMemo(() => [
+    ...CARD_POOL.map(card => ({ key: `base:${card.id}`, card })),
+    ...savedCards.map(card => ({ key: `custom:${card.savedKey}`, card })),
+  ], [savedCards])
+  const activeDeckEntries = cardCatalog.filter(entry => activeDeckKeys.includes(entry.key))
+  const activeDeckCards = activeDeckEntries.map(entry => entry.card)
+
+  function navigateTo(next: typeof screen) {
+    if (screen !== next) setScreenHistory(current => [...current, screen])
+    setScreen(next)
+  }
+
+  function goBack() {
+    const previous = screenHistory.at(-1) ?? 'menu'
+    setScreenHistory(current => current.slice(0, -1))
+    setScreen(previous)
+  }
+
+  function saveDeck() {
+    if (activeDeckKeys.length === 0) {
+      setDeckNotice('Agrega al menos una carta antes de guardar tu Deck.')
+      return
+    }
+    try {
+      localStorage.setItem(DECK_STORAGE_KEY, JSON.stringify(activeDeckKeys))
+      setDeckNotice(`Deck guardado con ${activeDeckKeys.length} cartas.`)
+    } catch (error) {
+      console.error('No se pudo guardar el Deck.', error)
+      setDeckNotice('No se pudo guardar el Deck en este navegador.')
+    }
+  }
+
+  function toggleDeckCard() {
+    if (!deckCardPrompt) return
+    setActiveDeckKeys(current => deckCardPrompt.add
+      ? [...current, deckCardPrompt.key]
+      : current.filter(key => key !== deckCardPrompt.key))
+    setDeckCardPrompt(null)
+    setDeckNotice('')
+  }
 
   const winner = useMemo(() => {
     if (playerLp <= 0) return 'enemy'
@@ -522,12 +592,18 @@ function App() {
   }
 
   function startDuel(index = stage) {
+    if (activeDeckCards.length === 0) {
+      setDeckNotice('Tu Deck está vacío. Agrega cartas antes de iniciar un duelo.')
+      navigateTo('deck')
+      return
+    }
     setStage(index)
+    resultProcessed.current = false
     setPlayerLp(8000)
     setEnemyLp(8000)
     setTurn('player')
     setPhase('Preparación')
-    const deck = makeDeck(1)
+    const deck = makeDeck(1, activeDeckCards)
     setPlayerDeck(deck.slice(5))
     setPlayerHand(deck.slice(0, 5))
     const enemyDeck = makeDeck(2)
@@ -541,13 +617,19 @@ function App() {
     setSummonedThisTurn(false)
     setEnemySummonedThisTurn(false)
     setAttackedCardIds([])
-    setPendingSummon(null)
+    setPendingCardAction(null)
     setLog('Turno de preparación. Invoca a tus guardianes.')
-    setScreen('duel')
+    navigateTo('duel')
   }
 
-  function summon(card: DuelCard) {
-    if (turn !== 'player' || phase !== 'Preparación' || !isMonsterType(card.cardType)) return
+  function chooseHandCard(card: DuelCard) {
+    if (turn !== 'player' || phase !== 'Preparación') return
+    if (!isMonsterType(card.cardType)) {
+      if (turn !== 'player' || phase !== 'Preparación') return
+      const actions: CardAction[] = card.cardType === 'trap' ? ['set'] : ['activate', 'set']
+      setPendingCardAction({ card, actions })
+      return
+    }
     if (summonedThisTurn) {
       setLog('Ya invocaste un monstruo este turno.')
       return
@@ -556,16 +638,17 @@ function App() {
       setLog('Tus cinco espacios de monstruos están ocupados.')
       return
     }
-    setPendingSummon(card)
+    setPendingCardAction({ card, actions: ['attack', 'defense'] })
   }
 
   function completeSummon(position: 'attack' | 'defense') {
-    if (!pendingSummon || turn !== 'player' || phase !== 'Preparación' || summonedThisTurn || playerField.length >= 5) return
-    const card = { ...pendingSummon, position, faceDown: position === 'defense' }
+    const pending = pendingCardAction?.card
+    if (!pending || !isMonsterType(pending.cardType) || turn !== 'player' || phase !== 'Preparación' || summonedThisTurn || playerField.length >= 5) return
+    const card = { ...pending, position, faceDown: position === 'defense' }
     setPlayerField(current => [...current, card])
     setPlayerHand(current => current.filter(item => item.boardId !== card.boardId))
     setSummonedThisTurn(true)
-    setPendingSummon(null)
+    setPendingCardAction(null)
     setLog(`${card.name} fue invocado en posición de ${position === 'attack' ? 'ataque, boca arriba' : 'defensa, boca abajo'}.`)
   }
 
@@ -578,6 +661,34 @@ function App() {
     setPlayerBackrow(current => [...current, { ...card, faceDown: true }])
     setPlayerHand(current => current.filter(item => item.boardId !== card.boardId))
     setLog(`${card.name} fue colocada boca abajo en la zona de mágicas y trampas.`)
+  }
+
+  function activateCardFromHand(card: DuelCard) {
+    if (turn !== 'player' || phase !== 'Preparación') return
+    setPlayerHand(current => current.filter(item => item.boardId !== card.boardId))
+    setPlayerGraveyard(current => [...current, card])
+    if (card.name === 'Cupula Solar') {
+      setPlayerLp(value => Math.min(8000, value + 500))
+      setLog('Cúpula Solar restauró 500 LP y fue al cementerio.')
+    } else if (card.name === 'Tormenta del Norte') {
+      setEnemyLp(value => Math.max(0, value - 400))
+      setLog('Tormenta del Norte infligió 400 puntos y fue al cementerio.')
+    } else {
+      setLog(`${card.name} se activó: ${card.effect}`)
+    }
+    setPendingCardAction(null)
+  }
+
+  function resolvePendingCardAction(action: CardAction) {
+    const card = pendingCardAction?.card
+    if (!card || !pendingCardAction.actions.includes(action)) return
+    if (action === 'attack' || action === 'defense') {
+      completeSummon(action)
+      return
+    }
+    setPendingCardAction(null)
+    if (action === 'activate') activateCardFromHand(card)
+    else setBackrow(card)
   }
 
   function activateBackrow(card: DuelCard, owner: 'player' | 'enemy') {
@@ -717,7 +828,8 @@ function App() {
   }, [turn, winner, enemyHand, enemyField, enemyBackrow, enemyGraveyard, playerField, playerGraveyard, playerLp, enemySummonedThisTurn, stage])
 
   useEffect(() => {
-    if (!winner) return
+    if (!winner || resultProcessed.current) return
+    resultProcessed.current = true
     if (winner === 'player') {
       const nextProgress = Math.max(progress, stage + 1)
       const earned = CAMPAIGN[stage].reward
@@ -725,16 +837,25 @@ function App() {
       setCoins(value => value + earned)
       localStorage.setItem('shadow-progress', String(nextProgress))
       localStorage.setItem('shadow-coins', String(coins + earned))
+      if (!defeatedRivals.includes(stage)) {
+        const nextDefeated = [...defeatedRivals, stage]
+        setDefeatedRivals(nextDefeated)
+        try {
+          localStorage.setItem(DEFEATED_STORAGE_KEY, JSON.stringify(nextDefeated))
+        } catch (error) {
+          console.error('No se pudo guardar la lista de duelistas derrotados.', error)
+        }
+      }
       setLog(`Victoria. Ganaste ${earned} monedas.`)
     } else {
       setLog('Has sido derrotado. Cambia tu estrategia e intenta de nuevo.')
     }
-  }, [winner])
+  }, [winner, progress, stage, coins, defeatedRivals])
 
   return (
     <main className="app-shell">
       <header className="topbar">
-        <button className="brand" onClick={() => setScreen('menu')} type="button">
+        <button className="brand" onClick={() => { setScreenHistory([]); setScreen('menu') }} type="button">
           <span className="brand-mark">✦</span>
           <span><b>SHADOW</b><i>DUEL REALMS</i></span>
         </button>
@@ -749,9 +870,9 @@ function App() {
             <h1>El poder<br />de las sombras</h1>
             <p className="subtitle">Invoca guardianes ancestrales, domina los elementos y reclama los sellos perdidos.</p>
             <div className="menu-actions">
-              <button className="primary-button" onClick={() => setScreen('campaign')} type="button">ENTRAR AL MUNDO</button>
-              <button className="secondary-button" onClick={() => startDuel(0)} type="button">DUELAR AHORA</button>
-              <button className="secondary-button editor-entry" onClick={() => { resetDraft(); setScreen('editor') }} type="button">CREADOR DE CARTAS</button>
+              <button className="primary-button" onClick={() => navigateTo('campaign')} type="button">ENTRAR AL MUNDO</button>
+              <button className="secondary-button" onClick={() => navigateTo('duelNow')} type="button">DUELAR AHORA</button>
+              <button className="secondary-button editor-entry" onClick={() => { resetDraft(); navigateTo('editor') }} type="button">CREADOR DE CARTAS</button>
             </div>
           </div>
           <div className="hero-card">
@@ -764,17 +885,17 @@ function App() {
       {screen === 'campaign' && (
         <section className="campaign-screen">
           <div className="section-heading">
-            <div><p className="eyebrow">MODO CAMPANA</p><h2>El Camino de los Sellos</h2></div>
-            <span>{progress}/{CAMPAIGN.length} sellos</span>
+            <div><p className="eyebrow">MODO CAMPAÑA</p><h2>El Camino de los Sellos</h2></div>
+            <div className="campaign-heading-actions"><span>{progress}/{CAMPAIGN.length} sellos</span><button className="secondary-button" onClick={goBack} type="button">← ATRÁS</button></div>
           </div>
           <div className="campaign-grid">
             {CAMPAIGN.map((mission, index) => {
               const locked = index > progress
               return (
                 <button className={`mission-card ${locked ? 'locked' : ''}`} key={mission.name}
-                  onClick={() => !locked && startDuel(index)} type="button">
+                  onClick={() => !locked && setCampaignSelection(index)} type="button">
                   <div className="mission-number">{locked ? '🔒' : `0${index + 1}`}</div>
-                  <div className="mission-art">{['◇', '♜', '▲', '☾'][index]}</div>
+                  <div className="mission-art" aria-hidden="true"><img src={rivalImage(index)} alt="" /></div>
                   <div className="mission-body">
                     <span>Duelista · {mission.enemy}</span><h3>{mission.name}</h3>
                     <div className="mission-reward"><b>◈ {mission.reward}</b><i>{'★'.repeat(mission.stars)}</i></div>
@@ -783,6 +904,128 @@ function App() {
               )
             })}
           </div>
+          {campaignSelection !== null && (
+            <div className="rival-detail-overlay">
+              <section className="rival-detail" role="dialog" aria-modal="true" aria-labelledby="rival-detail-title">
+                <button className="card-lightbox-close" onClick={() => setCampaignSelection(null)} type="button" aria-label="Cerrar historia">×</button>
+                <div className={`rival-detail-portrait rival-portrait-${campaignSelection}`} aria-hidden="true"><img src={rivalImage(campaignSelection)} alt="" /></div>
+                <div className="rival-detail-copy">
+                  <p className="eyebrow">DUELISTA · {CAMPAIGN[campaignSelection].name}</p>
+                  <h2 id="rival-detail-title">{CAMPAIGN[campaignSelection].enemy}</h2>
+                  <p>{CAMPAIGN[campaignSelection].story}</p>
+                  <button className="primary-button" onClick={() => {
+                    const selected = campaignSelection
+                    setCampaignSelection(null)
+                    startDuel(selected)
+                  }} type="button">DUELO</button>
+                </div>
+                <div className="rival-best-card">
+                  <p className="eyebrow">MEJOR CARTA</p>
+                  <CardView card={CARD_POOL.filter(card => isMonsterType(card.cardType))[campaignSelection]} fullSize />
+                </div>
+              </section>
+            </div>
+          )}
+        </section>
+      )}
+
+      {screen === 'duelNow' && (
+        <section className="campaign-screen">
+          <div className="section-heading">
+            <div><p className="eyebrow">REVANCHAS</p><h2>Duelistas derrotados</h2></div>
+            <button className="secondary-button" onClick={goBack} type="button">← ATRÁS</button>
+          </div>
+          {defeatedRivals.length === 0
+            ? <p className="empty-collection">Aún no has derrotado a ningún duelista de la campaña. Completa un duelo para desbloquear una revancha.</p>
+            : <div className="campaign-grid">
+              {defeatedRivals.slice().sort((a, b) => a - b).map(index => {
+                const rival = CAMPAIGN[index]
+                if (!rival) return null
+                return <button className="mission-card" key={rival.enemy} onClick={() => setDuelNowSelection(index)} type="button">
+                  <div className="mission-number">✓</div>
+                  <div className="mission-art" aria-hidden="true"><img src={rivalImage(index)} alt="" /></div>
+                  <div className="mission-body"><span>DUELISTA DERROTADO</span><h3>{rival.enemy}</h3><div className="mission-reward"><b>{rival.name}</b></div></div>
+                </button>
+              })}
+            </div>}
+          {duelNowSelection !== null && (
+            <div className="rival-detail-overlay">
+              <section className="rival-detail rematch-detail" role="dialog" aria-modal="true" aria-labelledby="rematch-title">
+                <button className="card-lightbox-close" onClick={() => setDuelNowSelection(null)} type="button" aria-label="Cerrar duelo">×</button>
+                <div className={`rival-detail-portrait rival-portrait-${duelNowSelection}`} aria-hidden="true"><img src={rivalImage(duelNowSelection)} alt="" /></div>
+                <div className="rival-detail-copy">
+                  <p className="eyebrow">REVANCHA · DUELISTA DERROTADO</p>
+                  <h2 id="rematch-title">{CAMPAIGN[duelNowSelection].enemy}</h2>
+                  <p>{CAMPAIGN[duelNowSelection].story}</p>
+                  <button className="primary-button" onClick={() => {
+                    const selected = duelNowSelection
+                    setDuelNowSelection(null)
+                    startDuel(selected)
+                  }} type="button">DUELO</button>
+                </div>
+                <div className="rival-best-card">
+                  <p className="eyebrow">MEJOR CARTA</p>
+                  <CardView card={CARD_POOL.filter(card => isMonsterType(card.cardType))[duelNowSelection]} fullSize />
+                </div>
+              </section>
+            </div>
+          )}
+        </section>
+      )}
+
+      {screen === 'deck' && (
+        <section className="editor-screen deck-screen">
+          <div className="section-heading editor-heading">
+            <div><p className="eyebrow">MAZO DE DUELO</p><h2>Deck</h2></div>
+            <div className="deck-heading-actions">
+              <button className="primary-button" onClick={saveDeck} type="button">GUARDAR DECK</button>
+              <button className="secondary-button" onClick={goBack} type="button">← ATRÁS</button>
+            </div>
+          </div>
+          {deckNotice && <p className="deck-notice" role="status">{deckNotice}</p>}
+          <div className="deck-columns">
+            <section className="deck-column">
+              <h3>Deck activo <span>{activeDeckKeys.length}</span></h3>
+              <p>Cartas que usarás en tus próximos duelos.</p>
+              {activeDeckCards.length === 0
+                ? <p className="empty-collection">Tu Deck está vacío. Agrega cartas desde La Biblioteca.</p>
+                : <div className="deck-card-grid">
+                  {activeDeckEntries.map(({ key, card }) => {
+                    return <article className="deck-card-item" key={key}>
+                      <CardView card={card} compact onClick={() => setDeckCardPrompt({ card, key, add: false })} />
+                      <button type="button" onClick={() => setDeckCardPrompt({ card, key, add: false })}>QUITAR DEL DECK</button>
+                    </article>
+                  })}
+                </div>}
+            </section>
+            <section className="deck-column">
+              <h3>La Biblioteca <span>{cardCatalog.length - activeDeckCards.length}</span></h3>
+              <p>Cartas disponibles que todavía no están activas.</p>
+              {cardCatalog.filter(entry => !activeDeckKeys.includes(entry.key)).length === 0
+                ? <p className="empty-collection">Todas tus cartas están en el Deck activo.</p>
+                : <div className="deck-card-grid">
+                  {cardCatalog.filter(entry => !activeDeckKeys.includes(entry.key)).map(({ key, card }) => (
+                    <article className="deck-card-item" key={key}>
+                      <CardView card={card} compact onClick={() => setDeckCardPrompt({ card, key, add: true })} />
+                      <button type="button" onClick={() => setDeckCardPrompt({ card, key, add: true })}>AGREGAR AL DECK</button>
+                    </article>
+                  ))}
+                </div>}
+            </section>
+          </div>
+          {deckCardPrompt && (
+            <div className="summon-overlay">
+              <section className="deck-card-dialog" role="dialog" aria-modal="true" aria-labelledby="deck-card-title">
+                <CardView card={deckCardPrompt.card} fullSize />
+                <div>
+                  <p className="eyebrow">GESTIONAR CARTA</p>
+                  <h2 id="deck-card-title">{deckCardPrompt.card.name}</h2>
+                  <button type="button" onClick={toggleDeckCard}>{deckCardPrompt.add ? 'AGREGAR AL DECK' : 'QUITAR DEL DECK'}</button>
+                  <button className="summon-cancel" type="button" onClick={() => setDeckCardPrompt(null)}>CANCELAR</button>
+                </div>
+              </section>
+            </div>
+          )}
         </section>
       )}
 
@@ -790,7 +1033,10 @@ function App() {
         <section className="editor-screen">
           <div className="section-heading editor-heading">
             <div><p className="eyebrow">TALLER PERSONAL</p><h2>Creador de cartas</h2></div>
-            <button className="secondary-button" onClick={() => setScreen('menu')} type="button">← VOLVER AL MENÚ</button>
+            <div className="deck-heading-actions">
+              <button className="secondary-button" onClick={() => navigateTo('deck')} type="button">Deck</button>
+              <button className="secondary-button" onClick={goBack} type="button">← ATRÁS</button>
+            </div>
           </div>
 
           <div className="editor-layout">
@@ -956,14 +1202,14 @@ function App() {
       {screen === 'duel' && (
         <section className="duel-screen">
           <aside className="duel-sidebar">
-            <button onClick={() => setScreen('campaign')} type="button">← CAMPAÑA</button>
+            <button onClick={goBack} type="button">← ATRÁS</button>
             <p>DESAFÍO</p><h3>{CAMPAIGN[stage].name}</h3>
-            <div className="duelist"><div className="avatar" aria-hidden="true">{RIVAL_PORTRAITS[stage]}</div>
+            <div className="duelist"><div className="avatar"><img src={rivalImage(stage)} alt="" /></div>
               <div><span>RIVAL</span><b>{CAMPAIGN[stage].enemy}</b></div></div>
           </aside>
           <div className="duel-board">
             <div className="rival-banner">
-              <div className="rival-avatar" aria-hidden="true">{RIVAL_PORTRAITS[stage]}</div>
+              <div className="rival-avatar"><img src={rivalImage(stage)} alt="" /></div>
               <div><span>OPONENTE · IA</span><b>{CAMPAIGN[stage].enemy}</b><small>{CAMPAIGN[stage].name}</small></div>
             </div>
             <div className="life-row enemy-life">
@@ -1020,21 +1266,30 @@ function App() {
             <p>MANO · {playerHand.length}</p>
             <div className="hand">{playerHand.map(card => <CardView key={card.boardId} card={card}
               disabled={turn !== 'player' || phase !== 'Preparación'}
-              onClick={() => isMonsterType(card.cardType) ? summon(card) : setBackrow(card)} />)}</div>
-            <p className="duel-rule-hint">Monstruos: {playerField.length}/5 · Mágicas/Trampas: {playerBackrow.length}/5</p>
+              onClick={() => chooseHandCard(card)} />)}</div>
+            <p className="duel-rule-hint">Monstruos: {playerField.length}/5 · Mágicas/Trampas: {playerBackrow.length}/5 · Mazo: {playerDeck.length}</p>
             <div className="battle-log"><span>REGISTRO</span><p>{log}</p></div>
           </aside>
-          {pendingSummon && (
-            <div className="summon-overlay" role="presentation">
-              <section className="summon-dialog" role="dialog" aria-modal="true" aria-labelledby="summon-title">
-                <p className="eyebrow">INVOCACIÓN</p>
-                <h2 id="summon-title">{pendingSummon.name}</h2>
-                <p>Elige la posición antes de invocar. Solo puedes invocar un monstruo por turno.</p>
-                <div>
-                  <button type="button" onClick={() => completeSummon('attack')}>ATAQUE · BOCA ARRIBA</button>
-                  <button type="button" onClick={() => completeSummon('defense')}>DEFENSA · BOCA ABAJO</button>
+          {pendingCardAction && (
+            <div className="summon-overlay" role="presentation" onClick={event => {
+              if (event.target === event.currentTarget) setPendingCardAction(null)
+            }}>
+              <section className="card-action-dialog" role="dialog" aria-modal="true" aria-labelledby="card-action-title">
+                <div className="card-action-preview"><CardView card={pendingCardAction.card} fullSize /></div>
+                <div className="card-action-content">
+                  <p className="eyebrow">{isMonsterType(pendingCardAction.card.cardType) ? 'INVOCACIÓN' : pendingCardAction.card.cardType === 'trap' ? 'TRAMPA' : 'MÁGICA'}</p>
+                  <h2 id="card-action-title">{pendingCardAction.card.name}</h2>
+                  <p className="card-action-effect">{pendingCardAction.card.effect}</p>
+                  {isMonsterType(pendingCardAction.card.cardType) && <p className="card-action-stats">ATQ/{pendingCardAction.card.atk} · DEF/{pendingCardAction.card.def}</p>}
+                  <div className="card-action-buttons">
+                    {pendingCardAction.actions.map(action => (
+                      <button key={action} type="button" onClick={() => resolvePendingCardAction(action)}>
+                        {{ attack: 'ATAQUE', defense: 'DEFENSA', activate: 'ACTIVAR', set: 'COLOCAR' }[action]}
+                      </button>
+                    ))}
+                  </div>
+                  <button className="summon-cancel" type="button" onClick={() => setPendingCardAction(null)}>CANCELAR</button>
                 </div>
-                <button className="summon-cancel" type="button" onClick={() => setPendingSummon(null)}>CANCELAR</button>
               </section>
             </div>
           )}
@@ -1043,7 +1298,7 @@ function App() {
               <span>{winner === 'player' ? 'VICTORIA' : 'DERROTA'}</span>
               <h2>{winner === 'player' ? 'Sello conquistado' : 'La oscuridad prevalece'}</h2>
               {winner === 'player' && <p>Recompensa: ◈ {CAMPAIGN[stage].reward}</p>}
-              <button className="primary-button" onClick={() => winner === 'player' ? setScreen('campaign') : startDuel(stage)} type="button">
+              <button className="primary-button" onClick={() => winner === 'player' ? goBack() : startDuel(stage)} type="button">
                 {winner === 'player' ? 'CONTINUAR' : 'REINTENTAR'}
               </button>
             </div></div>
