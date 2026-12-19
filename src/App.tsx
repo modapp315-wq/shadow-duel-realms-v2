@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { awardCloudCoins, buyCloudCard, cloudCardImageUrl, cloudConfigured, fetchMarketplace, fetchPlayerDeck, fetchPlayerInventory, initializeCloudPlayer, publishCloudCard, saveCloudDeck, type CloudCard } from './cloud'
 import './App.css'
 
 type CardType = 'normal' | 'effect' | 'fusion' | 'ritual' | 'synchro' | 'xyz' | 'link' | 'pendulum' | 'spell' | 'trap'
@@ -130,6 +131,7 @@ const TRAP_SUBTYPE_KEYS = Object.keys(TRAP_SUBTYPES) as TrapSubtype[]
 const CARD_STORAGE_KEY = 'shadow-custom-cards'
 const DECK_STORAGE_KEY = 'shadow-active-deck'
 const DEFEATED_STORAGE_KEY = 'shadow-defeated-rivals'
+const ADMIN_USER_ID = import.meta.env.VITE_ADMIN_USER_ID ?? ''
 
 function isMonsterType(cardType: CardType) {
   return cardType !== 'spell' && cardType !== 'trap'
@@ -236,6 +238,50 @@ function resizeCardArt(file: File): Promise<string> {
   })
 }
 
+function formatStoreCardImage(file: File): Promise<File> {
+  return new Promise((resolve, reject) => {
+    if (file.type !== 'image/jpeg') {
+      reject(new Error('La carta debe estar en formato JPEG.'))
+      return
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      reject(new Error('La imagen debe pesar menos de 15 MB.'))
+      return
+    }
+    const objectUrl = URL.createObjectURL(file)
+    const image = new Image()
+    image.onload = () => {
+      URL.revokeObjectURL(objectUrl)
+      const canvas = document.createElement('canvas')
+      canvas.width = 1388
+      canvas.height = 2026
+      const context = canvas.getContext('2d')
+      if (!context) {
+        reject(new Error('No se pudo preparar la carta en este navegador.'))
+        return
+      }
+      context.fillStyle = '#fff'
+      context.fillRect(0, 0, canvas.width, canvas.height)
+      const scale = Math.min(canvas.width / image.naturalWidth, canvas.height / image.naturalHeight)
+      const width = image.naturalWidth * scale
+      const height = image.naturalHeight * scale
+      context.drawImage(image, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height)
+      canvas.toBlob(blob => {
+        if (!blob) {
+          reject(new Error('No se pudo convertir la imagen a JPEG.'))
+          return
+        }
+        resolve(new File([blob], `${file.name.replace(/\.jpe?g$/i, '')}.jpg`, { type: 'image/jpeg' }))
+      }, 'image/jpeg', 0.9)
+    }
+    image.onerror = () => {
+      URL.revokeObjectURL(objectUrl)
+      reject(new Error('No se pudo abrir la imagen seleccionada.'))
+    }
+    image.src = objectUrl
+  })
+}
+
 const CARD_POOL: Card[] = [
   { id: 1, name: 'Leon del Alba', cardType: 'effect', element: 'Luz', atk: 1800, def: 1400, glyph: '☀', effect: '+300 ATQ contra Oscuridad' },
   { id: 2, name: 'Dragon Carbon', cardType: 'normal', element: 'Fuego', atk: 2100, def: 1100, glyph: '◆', effect: 'Un antiguo guardian de las llamas.' },
@@ -248,6 +294,18 @@ const CARD_POOL: Card[] = [
   { id: 9, name: 'Cupula Solar', cardType: 'spell', element: 'Luz', atk: 0, def: 0, glyph: '☼', effect: 'Obtén 500 LP' },
   { id: 10, name: 'Tormenta del Norte', cardType: 'spell', element: 'Viento', atk: 0, def: 0, glyph: '≋', effect: 'Inflige 400 al rival' },
 ]
+const SHOP_CARD_PRICES: Record<number, number> = {
+  1: 120,
+  2: 100,
+  3: 90,
+  4: 110,
+  5: 130,
+  6: 95,
+  7: 160,
+  8: 100,
+  9: 80,
+  10: 85,
+}
 
 const CAMPAIGN = [
   { name: 'La Pradera Antigua', enemy: 'Kael', reward: 100, stars: 1, story: 'Kael fue una vez el guardián de los caminos del reino. Tras encontrar un sello antiguo, juró proteger la pradera incluso de quienes antes fueron sus aliados.' },
@@ -259,6 +317,38 @@ const RIVAL_ART_FILES = ['kael.svg', 'nyx.svg', 'varek.svg', 'mordran.svg']
 
 function rivalImage(index: number) {
   return `${import.meta.env.BASE_URL}duelistas/${RIVAL_ART_FILES[index]}`
+}
+
+function cardFromCloud(entry: CloudCard): Card | null {
+  const raw = entry.card_data
+  if (
+    typeof raw.name !== 'string'
+    || typeof raw.cardType !== 'string'
+    || !Object.hasOwn(CARD_TYPE_LABELS, raw.cardType)
+    || typeof raw.element !== 'string'
+    || typeof raw.effect !== 'string'
+    || typeof raw.glyph !== 'string'
+  ) return null
+
+  const cardType = raw.cardType as CardType
+  const image = cloudCardImageUrl(entry.image_path)
+  return {
+    id: Number.isInteger(raw.id) ? Number(raw.id) : 0,
+    name: raw.name,
+    cardType,
+    element: normalizeElement(raw.element),
+    atk: typeof raw.atk === 'number' && Number.isFinite(raw.atk) ? raw.atk : 0,
+    def: typeof raw.def === 'number' && Number.isFinite(raw.def) ? raw.def : 0,
+    effect: raw.effect,
+    glyph: raw.glyph,
+    level: typeof raw.level === 'number' && Number.isFinite(raw.level) ? raw.level : 1,
+    race: typeof raw.race === 'string' ? raw.race : undefined,
+    rarity: typeof raw.rarity === 'string' ? raw.rarity : undefined,
+    cardCode: typeof raw.cardCode === 'string' ? raw.cardCode : undefined,
+    spellSubtype: SPELL_SUBTYPE_KEYS.includes(raw.spellSubtype as SpellSubtype) ? raw.spellSubtype as SpellSubtype : undefined,
+    trapSubtype: TRAP_SUBTYPE_KEYS.includes(raw.trapSubtype as TrapSubtype) ? raw.trapSubtype as TrapSubtype : undefined,
+    artData: image,
+  }
 }
 
 function makeDeck(prefix: number, source: Card[] = CARD_POOL): DuelCard[] {
@@ -317,8 +407,8 @@ function CardView({ card, onClick, compact = false, fullSize = false, faceDown =
 export default App
 
 function App() {
-  const [screen, setScreen] = useState<'menu' | 'campaign' | 'duelNow' | 'deck' | 'duel' | 'editor'>('menu')
-  const [screenHistory, setScreenHistory] = useState<Array<'menu' | 'campaign' | 'duelNow' | 'deck' | 'duel' | 'editor'>>([])
+  const [screen, setScreen] = useState<'menu' | 'campaign' | 'duelNow' | 'deck' | 'store' | 'duel' | 'editor'>('menu')
+  const [screenHistory, setScreenHistory] = useState<Array<'menu' | 'campaign' | 'duelNow' | 'deck' | 'store' | 'duel' | 'editor'>>([])
   const [stage, setStage] = useState(0)
   const [campaignSelection, setCampaignSelection] = useState<number | null>(null)
   const [duelNowSelection, setDuelNowSelection] = useState<number | null>(null)
@@ -335,6 +425,8 @@ function App() {
   const [playerGraveyard, setPlayerGraveyard] = useState<DuelCard[]>([])
   const [enemyGraveyard, setEnemyGraveyard] = useState<DuelCard[]>([])
   const [playerDeck, setPlayerDeck] = useState<DuelCard[]>([])
+  const [playerTurnNumber, setPlayerTurnNumber] = useState(1)
+  const [totalTurnCount, setTotalTurnCount] = useState(1)
   const [summonedThisTurn, setSummonedThisTurn] = useState(false)
   const [enemySummonedThisTurn, setEnemySummonedThisTurn] = useState(false)
   const [attackedCardIds, setAttackedCardIds] = useState<number[]>([])
@@ -348,9 +440,22 @@ function App() {
   ))
   const [activeDeckKeys, setActiveDeckKeys] = useState(() => loadStoredList(DECK_STORAGE_KEY, CARD_POOL.map(card => `base:${card.id}`), 'string'))
   const [deckNotice, setDeckNotice] = useState('')
+  const [storeNotice, setStoreNotice] = useState('')
+  const [storeUploadOpen, setStoreUploadOpen] = useState(false)
+  const [storeImageFile, setStoreImageFile] = useState<File | null>(null)
+  const [storeCardKey, setStoreCardKey] = useState('')
+  const [storeCardPrice, setStoreCardPrice] = useState('100')
+  const storeFileInput = useRef<HTMLInputElement>(null)
+  const [shopOwnedKeys, setShopOwnedKeys] = useState(() => loadStoredList<number>('shadow-shop-owned', [], 'number'))
+  const [selectedFieldCard, setSelectedFieldCard] = useState<DuelCard | null>(null)
   const [deckCardPrompt, setDeckCardPrompt] = useState<{ card: Card; key: string; add: boolean } | null>(null)
   const resultProcessed = useRef(false)
   const [coins, setCoins] = useState(() => Number(localStorage.getItem('shadow-coins') || 300))
+  const [cloudStatus, setCloudStatus] = useState<'unconfigured' | 'loading' | 'ready' | 'error'>(cloudConfigured ? 'loading' : 'unconfigured')
+  const [cloudError, setCloudError] = useState('')
+  const [cloudMarketplace, setCloudMarketplace] = useState<CloudCard[]>([])
+  const [cloudInventory, setCloudInventory] = useState<CloudCard[]>([])
+  const [cloudUserId, setCloudUserId] = useState('')
   const [cardLibrary, setCardLibrary] = useState<CardLibrary>(loadCardLibrary)
   const savedCards = cardLibrary.cards
   const [selectedCard, setSelectedCard] = useState<SavedCard | null>(null)
@@ -362,9 +467,45 @@ function App() {
   const cardCatalog = useMemo(() => [
     ...CARD_POOL.map(card => ({ key: `base:${card.id}`, card })),
     ...savedCards.map(card => ({ key: `custom:${card.savedKey}`, card })),
-  ], [savedCards])
+    ...cloudInventory.flatMap(entry => {
+      const card = cardFromCloud(entry)
+      return card ? [{ key: `cloud:${entry.id}`, card }] : []
+    }),
+  ], [savedCards, cloudInventory])
   const activeDeckEntries = cardCatalog.filter(entry => activeDeckKeys.includes(entry.key))
   const activeDeckCards = activeDeckEntries.map(entry => entry.card)
+  const isAdmin = import.meta.env.DEV || (ADMIN_USER_ID !== '' && cloudUserId === ADMIN_USER_ID)
+
+  useEffect(() => {
+    if (!cloudConfigured) return
+    let active = true
+    async function loadCloudData() {
+      try {
+        const { profile, userId } = await initializeCloudPlayer()
+        const [marketplace, inventory, cloudDeck] = await Promise.all([
+          fetchMarketplace(),
+          fetchPlayerInventory(),
+          fetchPlayerDeck(),
+        ])
+        if (!active) return
+        setCloudUserId(userId)
+        setCoins(profile.coins)
+        localStorage.setItem('shadow-coins', String(profile.coins))
+        setCloudMarketplace(marketplace)
+        setCloudInventory(inventory)
+        if (cloudDeck) setActiveDeckKeys(cloudDeck)
+        setCloudStatus('ready')
+        setCloudError('')
+      } catch (error) {
+        if (!active) return
+        console.error('No se pudo sincronizar el juego con la base de datos en la nube.', error)
+        setCloudStatus('error')
+        setCloudError(error instanceof Error ? error.message : 'No se pudo conectar con la base de datos en la nube.')
+      }
+    }
+    void loadCloudData()
+    return () => { active = false }
+  }, [])
 
   function navigateTo(next: typeof screen) {
     if (screen !== next) setScreenHistory(current => [...current, screen])
@@ -377,17 +518,20 @@ function App() {
     setScreen(previous)
   }
 
-  function saveDeck() {
+  async function saveDeck() {
     if (activeDeckKeys.length === 0) {
       setDeckNotice('Agrega al menos una carta antes de guardar tu Deck.')
       return
     }
     try {
+      if (cloudStatus === 'ready') await saveCloudDeck(activeDeckKeys)
       localStorage.setItem(DECK_STORAGE_KEY, JSON.stringify(activeDeckKeys))
-      setDeckNotice(`Deck guardado con ${activeDeckKeys.length} cartas.`)
+      setDeckNotice(cloudStatus === 'ready'
+        ? `Deck guardado en la nube con ${activeDeckKeys.length} cartas.`
+        : `Deck guardado solo en este navegador; conecta la base de datos para compartirlo.`)
     } catch (error) {
       console.error('No se pudo guardar el Deck.', error)
-      setDeckNotice('No se pudo guardar el Deck en este navegador.')
+      setDeckNotice(error instanceof Error ? error.message : 'No se pudo guardar el Deck.')
     }
   }
 
@@ -398,6 +542,90 @@ function App() {
       : current.filter(key => key !== deckCardPrompt.key))
     setDeckCardPrompt(null)
     setDeckNotice('')
+  }
+
+  function purchaseShopCard(card: Card) {
+    if (cloudStatus === 'ready') {
+      setStoreNotice('Las compras compartidas se realizan con cartas publicadas por jugadores en este catálogo.')
+      return
+    }
+    const price = SHOP_CARD_PRICES[card.id]
+    if (!price || shopOwnedKeys.includes(card.id)) return
+    if (coins < price) {
+      setStoreNotice(`Necesitas ${price - coins} monedas más para comprar ${card.name}.`)
+      return
+    }
+
+    const owned: SavedCard = {
+      ...card,
+      id: Date.now(),
+      savedKey: `store-${crypto.randomUUID()}`,
+      cardCode: `SR-${String(savedCards.length + 1).padStart(4, '0')}`,
+    }
+    if (!persistSavedCards([...savedCards, owned])) return
+    const balance = coins - price
+    const nextOwned = [...shopOwnedKeys, card.id]
+    setCoins(balance)
+    setShopOwnedKeys(nextOwned)
+    localStorage.setItem('shadow-coins', String(balance))
+    localStorage.setItem('shadow-shop-owned', JSON.stringify(nextOwned))
+    setStoreNotice(`${card.name} se agregó a La Biblioteca. Esta compra se guardó en este navegador.`)
+  }
+
+  async function purchaseCloudShopCard(item: CloudCard) {
+    if (cloudStatus !== 'ready') {
+      setStoreNotice('Conecta Supabase para comprar cartas de la tienda compartida.')
+      return
+    }
+    try {
+      const profile = await buyCloudCard(item.id)
+      const inventory = await fetchPlayerInventory()
+      setCoins(profile.coins)
+      localStorage.setItem('shadow-coins', String(profile.coins))
+      setCloudInventory(inventory)
+      setStoreNotice(`${String(item.card_data.name ?? 'Carta')} se agregó a La Biblioteca.`)
+    } catch (error) {
+      console.error('No se pudo completar la compra de la carta.', error)
+      setStoreNotice(error instanceof Error ? error.message : 'No se pudo completar la compra.')
+    }
+  }
+
+  async function uploadCardToStore() {
+    if (!isAdmin) {
+      setStoreNotice('Solo el administrador puede publicar cartas en la tienda.')
+      return
+    }
+    if (!storeImageFile || !storeCardKey) {
+      setStoreNotice('Selecciona una carta de tu colección y un archivo JPEG.')
+      return
+    }
+    if (cloudStatus !== 'ready') {
+      setStoreNotice('Conecta Supabase para publicar cartas en la tienda compartida.')
+      return
+    }
+    const selected = cardCatalog.find(entry => entry.key === storeCardKey)
+    if (!selected) {
+      setStoreNotice('No se encontró la carta seleccionada.')
+      return
+    }
+    const price = Number(storeCardPrice)
+    if (!Number.isInteger(price) || price < 1) {
+      setStoreNotice('El precio debe ser un número entero mayor que cero.')
+      return
+    }
+    try {
+      const image = await formatStoreCardImage(storeImageFile)
+      const { artData: _artData, ...metadata } = selected.card
+      const listing = await publishCloudCard(metadata, image, price)
+      setCloudMarketplace(current => [listing, ...current])
+      setStoreUploadOpen(false)
+      setStoreImageFile(null)
+      setStoreCardKey('')
+      setStoreNotice(`${selected.card.name} se publicó en la tienda compartida.`)
+    } catch (error) {
+      console.error('No se pudo publicar la carta en la tienda.', error)
+      setStoreNotice(error instanceof Error ? error.message : 'No se pudo publicar la carta.')
+    }
   }
 
   const winner = useMemo(() => {
@@ -606,6 +834,8 @@ function App() {
     const deck = makeDeck(1, activeDeckCards)
     setPlayerDeck(deck.slice(5))
     setPlayerHand(deck.slice(0, 5))
+    setPlayerTurnNumber(1)
+    setTotalTurnCount(1)
     const enemyDeck = makeDeck(2)
     setEnemyHand(enemyDeck.slice(0, 5))
     setPlayerField([])
@@ -743,10 +973,17 @@ function App() {
     }
   }
 
+  function attackSelectedFieldCard() {
+    if (!selectedFieldCard) return
+    playerAttack(selectedFieldCard)
+    setSelectedFieldCard(null)
+  }
+
   function endTurn() {
     if (turn !== 'player' || winner) return
     setTurn('enemy')
     setPhase('Preparación')
+    setTotalTurnCount(current => current + 1)
     setEnemySummonedThisTurn(false)
     setAttackedCardIds([])
   }
@@ -813,6 +1050,7 @@ function App() {
       setPlayerLp(remainingPlayerLp)
       setTurn('player')
       setPhase('Preparación')
+      setPlayerTurnNumber(current => current + 1)
       setSummonedThisTurn(false)
       setEnemySummonedThisTurn(true)
       setAttackedCardIds([])
@@ -822,6 +1060,7 @@ function App() {
         setPlayerHand(hand => [...hand, next])
         return rest
       })
+      setTotalTurnCount(current => current + 1)
       if (attackers.length === 0) setLog(`${CAMPAIGN[stage].enemy} pasó sin atacar.`)
     }, 1200)
     return () => window.clearTimeout(timer)
@@ -834,9 +1073,19 @@ function App() {
       const nextProgress = Math.max(progress, stage + 1)
       const earned = CAMPAIGN[stage].reward
       setProgress(nextProgress)
-      setCoins(value => value + earned)
       localStorage.setItem('shadow-progress', String(nextProgress))
-      localStorage.setItem('shadow-coins', String(coins + earned))
+      if (cloudStatus === 'ready') {
+        void awardCloudCoins(earned).then(balance => {
+          setCoins(balance)
+          localStorage.setItem('shadow-coins', String(balance))
+        }).catch(error => {
+          console.error('No se pudo guardar la recompensa en la nube.', error)
+          setCloudError(error instanceof Error ? error.message : 'No se pudo guardar la recompensa.')
+        })
+      } else {
+        setCoins(value => value + earned)
+        localStorage.setItem('shadow-coins', String(coins + earned))
+      }
       if (!defeatedRivals.includes(stage)) {
         const nextDefeated = [...defeatedRivals, stage]
         setDefeatedRivals(nextDefeated)
@@ -850,7 +1099,7 @@ function App() {
     } else {
       setLog('Has sido derrotado. Cambia tu estrategia e intenta de nuevo.')
     }
-  }, [winner, progress, stage, coins, defeatedRivals])
+  }, [winner, progress, stage, coins, defeatedRivals, cloudStatus])
 
   return (
     <main className="app-shell">
@@ -859,7 +1108,7 @@ function App() {
           <span className="brand-mark">✦</span>
           <span><b>SHADOW</b><i>DUEL REALMS</i></span>
         </button>
-        <div className="wallet"><span>◈</span><b>{coins}</b></div>
+        <div className="wallet"><span>MONEDAS</span><b>{coins.toLocaleString()}</b></div>
         <button className="profile" type="button">P</button>
       </header>
 
@@ -872,7 +1121,8 @@ function App() {
             <div className="menu-actions">
               <button className="primary-button" onClick={() => navigateTo('campaign')} type="button">ENTRAR AL MUNDO</button>
               <button className="secondary-button" onClick={() => navigateTo('duelNow')} type="button">DUELAR AHORA</button>
-              <button className="secondary-button editor-entry" onClick={() => { resetDraft(); navigateTo('editor') }} type="button">CREADOR DE CARTAS</button>
+              {isAdmin && <button className="secondary-button editor-entry" onClick={() => { resetDraft(); navigateTo('editor') }} type="button">CREADOR DE CARTAS</button>}
+              <button className="secondary-button editor-entry" onClick={() => navigateTo('store')} type="button">TIENDA</button>
             </div>
           </div>
           <div className="hero-card">
@@ -941,10 +1191,9 @@ function App() {
               {defeatedRivals.slice().sort((a, b) => a - b).map(index => {
                 const rival = CAMPAIGN[index]
                 if (!rival) return null
-                return <button className="mission-card" key={rival.enemy} onClick={() => setDuelNowSelection(index)} type="button">
-                  <div className="mission-number">✓</div>
-                  <div className="mission-art" aria-hidden="true"><img src={rivalImage(index)} alt="" /></div>
-                  <div className="mission-body"><span>DUELISTA DERROTADO</span><h3>{rival.enemy}</h3><div className="mission-reward"><b>{rival.name}</b></div></div>
+                return <button className="defeated-rival-card" key={rival.enemy} onClick={() => setDuelNowSelection(index)} type="button">
+                  <img src={rivalImage(index)} alt="" />
+                  <span><b>DUELISTA DERROTADO</b><strong>{rival.enemy}</strong></span>
                 </button>
               })}
             </div>}
@@ -967,6 +1216,73 @@ function App() {
                   <p className="eyebrow">MEJOR CARTA</p>
                   <CardView card={CARD_POOL.filter(card => isMonsterType(card.cardType))[duelNowSelection]} fullSize />
                 </div>
+              </section>
+            </div>
+          )}
+        </section>
+      )}
+
+      {screen === 'store' && (
+        <section className="campaign-screen store-screen">
+          <div className="section-heading">
+            <div><p className="eyebrow">MERCADO DE CARTAS</p><h2>Tienda</h2></div>
+            <div className="campaign-heading-actions"><span>MONEDAS · {coins.toLocaleString()}</span><button className="secondary-button" onClick={goBack} type="button">← ATRÁS</button></div>
+          </div>
+          {storeNotice && <p className="store-notice" role="status">{storeNotice}</p>}
+          {cloudStatus === 'unconfigured' && <p className="store-notice">La tienda compartida necesita configurar Supabase; las cartas iniciales se pueden comprar en este navegador.</p>}
+          {cloudStatus === 'error' && <p className="store-notice" role="alert">No se pudo conectar con la tienda compartida: {cloudError}</p>}
+          <div className="shop-grid">
+            {CARD_POOL.map(card => {
+              const owned = shopOwnedKeys.includes(card.id)
+              const price = SHOP_CARD_PRICES[card.id]
+              return <article className="shop-card" key={card.id}>
+                <CardView card={card} compact />
+                <h3>{card.name}</h3>
+                <p>{owned ? 'COMPRADA' : `${price} MONEDAS`}</p>
+                <button className="secondary-button" type="button" disabled={owned || cloudStatus === 'ready'} onClick={() => purchaseShopCard(card)}>
+                  {owned ? 'EN TU BIBLIOTECA' : cloudStatus === 'ready' ? 'SOLO LOCAL' : 'COMPRAR'}
+                </button>
+              </article>
+            })}
+            {cloudMarketplace.filter(item => item.created_by !== cloudUserId).map(item => {
+              const card = cardFromCloud(item)
+              if (!card) return null
+              const owned = cloudInventory.some(ownedCard => ownedCard.id === item.id)
+              return <article className="shop-card" key={item.id}>
+                <CardView card={card} compact />
+                <h3>{card.name}</h3>
+                <p>{owned ? 'COMPRADA' : `${item.price} MONEDAS`}</p>
+                <button className="secondary-button" type="button" disabled={owned || cloudStatus !== 'ready'} onClick={() => void purchaseCloudShopCard(item)}>
+                  {owned ? 'EN TU BIBLIOTECA' : 'COMPRAR'}
+                </button>
+              </article>
+            })}
+          </div>
+          {storeUploadOpen && (
+            <div className="summon-overlay" onClick={event => {
+              if (event.target === event.currentTarget) setStoreUploadOpen(false)
+            }}>
+              <section className="store-upload-dialog" role="dialog" aria-modal="true" aria-labelledby="store-upload-title">
+                <button className="card-lightbox-close" type="button" onClick={() => setStoreUploadOpen(false)} aria-label="Cerrar">×</button>
+                <p className="eyebrow">PUBLICACIÓN COMPARTIDA</p>
+                <h2 id="store-upload-title">Subir carta a Tienda</h2>
+                <label>Carta de tu colección
+                  <select value={storeCardKey} onChange={event => setStoreCardKey(event.target.value)}>
+                    <option value="">Selecciona una carta</option>
+                    {cardCatalog.map(({ key, card }) => <option value={key} key={key}>{card.name}</option>)}
+                  </select>
+                </label>
+                <label>Imagen JPEG
+                  <input ref={storeFileInput} type="file" accept="image/jpeg,.jpg,.jpeg" onChange={event => setStoreImageFile(event.currentTarget.files?.[0] ?? null)} />
+                  <small>Se ajustará automáticamente a 1388 × 2026 px.</small>
+                </label>
+                <label>Precio en monedas
+                  <input type="number" min="1" step="1" value={storeCardPrice} onChange={event => setStoreCardPrice(event.target.value)} />
+                </label>
+                {storeImageFile && <p className="store-upload-file">{storeImageFile.name}</p>}
+                <button className="primary-button" type="button" disabled={cloudStatus !== 'ready'} onClick={() => void uploadCardToStore()}>PUBLICAR CARTA</button>
+                {storeNotice && <p className="store-notice" role="status">{storeNotice}</p>}
+                {cloudStatus !== 'ready' && <small>La publicación compartida requiere una conexión configurada con Supabase.</small>}
               </section>
             </div>
           )}
@@ -1029,7 +1345,7 @@ function App() {
         </section>
       )}
 
-      {screen === 'editor' && (
+      {screen === 'editor' && isAdmin && (
         <section className="editor-screen">
           <div className="section-heading editor-heading">
             <div><p className="eyebrow">TALLER PERSONAL</p><h2>Creador de cartas</h2></div>
@@ -1179,10 +1495,18 @@ function App() {
                 ))}
               </div>}
           </section>
+          {isAdmin && <section className="editor-store-entry">
+            <div><p className="eyebrow">MERCADO COMPARTIDO</p><h3>SUBIR A TIENDA</h3><p>Publica una carta de tu colección con una imagen JPEG y un precio.</p></div>
+            <button className="secondary-button" type="button" onClick={() => {
+              setStoreNotice('')
+              navigateTo('store')
+              setStoreUploadOpen(true)
+            }}>CARTA</button>
+          </section>}
         </section>
       )}
 
-      {screen === 'editor' && selectedCard && (
+      {screen === 'editor' && isAdmin && selectedCard && (
         <div
           className="card-lightbox"
           onClick={event => {
@@ -1204,27 +1528,17 @@ function App() {
           <aside className="duel-sidebar">
             <button onClick={goBack} type="button">← ATRÁS</button>
             <p>DESAFÍO</p><h3>{CAMPAIGN[stage].name}</h3>
-            <div className="duelist"><div className="avatar"><img src={rivalImage(stage)} alt="" /></div>
-              <div><span>RIVAL</span><b>{CAMPAIGN[stage].enemy}</b></div></div>
+            <div className="duel-rival-profile">
+              <img src={rivalImage(stage)} alt={`Retrato de ${CAMPAIGN[stage].enemy}`} />
+              <span>OPONENTE · IA</span><b>{CAMPAIGN[stage].enemy}</b>
+            </div>
           </aside>
           <div className="duel-board">
-            <div className="rival-banner">
-              <div className="rival-avatar"><img src={rivalImage(stage)} alt="" /></div>
-              <div><span>OPONENTE · IA</span><b>{CAMPAIGN[stage].enemy}</b><small>{CAMPAIGN[stage].name}</small></div>
-            </div>
             <div className="life-row enemy-life">
               <div className="grave-pile"><b>CEMENTERIO</b><span>{enemyGraveyard.length} cartas</span>
                 <small>{enemyGraveyard.slice(-2).map(card => card.name).join(' · ') || 'Vacío'}</small></div>
               <span>LP</span><b>{enemyLp.toLocaleString()}</b>
               <div className="life-bar"><i style={{ width: `${enemyLp / 80}%` }}></i></div></div>
-            <div className="field monster-field enemy-field" aria-label="Cinco zonas de monstruos del rival">
-              {Array.from({ length: 5 }, (_, index) => {
-                const card = enemyField[index]
-                return <div className={`board-slot ${card?.position === 'defense' ? 'defense-slot' : ''} ${card ? 'filled' : ''}`} key={index}>
-                  {card && <CardView card={card} compact faceDown={card.faceDown} />}
-                </div>
-              })}
-            </div>
             <div className="field backrow-field enemy-backrow" aria-label="Cinco zonas de mágicas y trampas del rival">
               {Array.from({ length: 5 }, (_, index) => {
                 const card = enemyBackrow[index]
@@ -1233,13 +1547,21 @@ function App() {
                 </div>
               })}
             </div>
-            <div className={`phase-bar ${turn}`}><span>{turn === 'player' ? 'TU TURNO' : 'TURNO ENEMIGO'}</span><b>{phase}</b></div>
+            <div className="field monster-field enemy-field" aria-label="Cinco zonas de monstruos del rival">
+              {Array.from({ length: 5 }, (_, index) => {
+                const card = enemyField[index]
+                return <div className={`board-slot ${card?.position === 'defense' ? 'defense-slot' : ''} ${card ? 'filled' : ''}`} key={index}>
+                  {card && <CardView card={card} compact faceDown={card.faceDown} onClick={card.faceDown ? undefined : () => setSelectedFieldCard(card)} />}
+                </div>
+              })}
+            </div>
+            <div className={`phase-bar ${turn}`}><span>TURNO TOTAL {totalTurnCount}</span><b>{phase}</b></div>
             <div className="field monster-field player-field" aria-label="Cinco zonas de monstruos del jugador">
               {Array.from({ length: 5 }, (_, index) => {
                 const card = playerField[index]
                 const hasAttacked = card ? attackedCardIds.includes(card.boardId) : false
                 return <div className={`board-slot ${card?.position === 'defense' ? 'defense-slot' : ''} ${card ? 'filled' : ''} ${hasAttacked ? 'has-attacked' : ''}`} key={index}>
-                  {card && <CardView card={card} compact faceDown={card.faceDown} disabled={card.position !== 'attack' || turn !== 'player' || phase !== 'Batalla' || hasAttacked} onClick={() => playerAttack(card)} />}
+                  {card && <CardView card={card} compact faceDown={card.faceDown} onClick={() => setSelectedFieldCard(card)} />}
                 </div>
               })}
             </div>
@@ -1263,13 +1585,32 @@ function App() {
                 ? <button type="button" disabled={turn !== 'player'} onClick={() => setPhase('Batalla')}>FASE BATALLA</button>
                 : <button type="button" onClick={endTurn}>TERMINAR TURNO</button>}
             </div>
-            <p>MANO · {playerHand.length}</p>
+            <p>TURNO · {playerTurnNumber} <span>· {playerHand.length} CARTAS</span></p>
             <div className="hand">{playerHand.map(card => <CardView key={card.boardId} card={card}
               disabled={turn !== 'player' || phase !== 'Preparación'}
               onClick={() => chooseHandCard(card)} />)}</div>
             <p className="duel-rule-hint">Monstruos: {playerField.length}/5 · Mágicas/Trampas: {playerBackrow.length}/5 · Mazo: {playerDeck.length}</p>
             <div className="battle-log"><span>REGISTRO</span><p>{log}</p></div>
           </aside>
+          {selectedFieldCard && (
+            <div className="card-lightbox" onClick={event => {
+              if (event.target === event.currentTarget) setSelectedFieldCard(null)
+            }}>
+              <section className="field-card-dialog" role="dialog" aria-modal="true" aria-labelledby="field-card-title">
+                <div className="card-lightbox-heading">
+                  <div><p className="eyebrow">CARTA EN EL CAMPO</p><h2 id="field-card-title">{selectedFieldCard.name}</h2></div>
+                  <button type="button" className="card-lightbox-close" onClick={() => setSelectedFieldCard(null)} aria-label="Cerrar carta ampliada">×</button>
+                </div>
+                <CardView card={selectedFieldCard} fullSize />
+                {playerField.some(card => card.boardId === selectedFieldCard.boardId)
+                  && selectedFieldCard.position === 'attack'
+                  && turn === 'player'
+                  && phase === 'Batalla'
+                  && !attackedCardIds.includes(selectedFieldCard.boardId)
+                  && <button className="primary-button field-card-attack" type="button" onClick={attackSelectedFieldCard}>ATACAR</button>}
+              </section>
+            </div>
+          )}
           {pendingCardAction && (
             <div className="summon-overlay" role="presentation" onClick={event => {
               if (event.target === event.currentTarget) setPendingCardAction(null)

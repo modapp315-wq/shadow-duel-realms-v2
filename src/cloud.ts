@@ -1,0 +1,175 @@
+export type CloudCard = {
+  id: string
+  created_by: string
+  card_data: Record<string, unknown>
+  image_path: string
+  price: number
+  is_active: boolean
+  created_at: string
+}
+
+export type CloudProfile = {
+  user_id: string
+  coins: number
+}
+
+type CloudSession = {
+  access_token: string
+  refresh_token?: string
+  expires_at?: number
+  user: { id: string }
+}
+
+const CLOUD_URL = import.meta.env.VITE_SUPABASE_URL?.replace(/\/+$/, '') ?? ''
+const CLOUD_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY ?? ''
+const SESSION_KEY = 'shadow-cloud-session-v1'
+
+export const cloudConfigured = Boolean(CLOUD_URL && CLOUD_KEY)
+
+async function getSession(): Promise<CloudSession> {
+  const cached = localStorage.getItem(SESSION_KEY)
+  if (cached) {
+    try {
+      const session = JSON.parse(cached) as CloudSession
+      if (session.access_token && session.user?.id && (!session.expires_at || session.expires_at > Date.now() / 1000 + 60)) return session
+      if (session.refresh_token) {
+        const response = await fetch(`${CLOUD_URL}/auth/v1/token?grant_type=refresh_token`, {
+          method: 'POST',
+          headers: { apikey: CLOUD_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: session.refresh_token }),
+        })
+        if (response.ok) {
+          const refreshed = await response.json() as CloudSession & { expires_in?: number }
+          refreshed.expires_at = Date.now() / 1000 + (refreshed.expires_in ?? 3600)
+          localStorage.setItem(SESSION_KEY, JSON.stringify(refreshed))
+          return refreshed
+        }
+      }
+    } catch (error) {
+      console.warn('La sesión de la nube guardada no se pudo reutilizar.', error)
+    }
+  }
+
+  const response = await fetch(`${CLOUD_URL}/auth/v1/signup`, {
+    method: 'POST',
+    headers: { apikey: CLOUD_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ data: {} }),
+  })
+  if (!response.ok) throw new Error(`No se pudo crear la sesión en la nube (HTTP ${response.status}).`)
+  const created = await response.json() as CloudSession & { expires_in?: number }
+  if (!created.access_token || !created.user?.id) throw new Error('El servicio de autenticación no devolvió una sesión válida.')
+  created.expires_at = Date.now() / 1000 + (created.expires_in ?? 3600)
+  localStorage.setItem(SESSION_KEY, JSON.stringify(created))
+  return created
+}
+
+async function cloudFetch<T>(path: string, init: RequestInit = {}, session?: CloudSession): Promise<T> {
+  if (!cloudConfigured) throw new Error('La base de datos en la nube aún no está configurada.')
+  const currentSession = session ?? await getSession()
+  const response = await fetch(`${CLOUD_URL}${path}`, {
+    ...init,
+    headers: {
+      apikey: CLOUD_KEY,
+      Authorization: `Bearer ${currentSession.access_token}`,
+      'Content-Type': 'application/json',
+      ...init.headers,
+    },
+  })
+  if (!response.ok) {
+    const body = await response.text()
+    throw new Error(`La solicitud a la base de datos falló (HTTP ${response.status}): ${body.slice(0, 240)}`)
+  }
+  if (response.status === 204) return undefined as T
+  return await response.json() as T
+}
+
+export async function initializeCloudPlayer(): Promise<{ profile: CloudProfile; userId: string }> {
+  const session = await getSession()
+  await cloudFetch('/rest/v1/player_profiles?on_conflict=user_id', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
+    body: JSON.stringify({ user_id: session.user.id }),
+  }, session)
+  const rows = await cloudFetch<CloudProfile[]>(`/rest/v1/player_profiles?user_id=eq.${session.user.id}&select=user_id,coins`, {}, session)
+  const profile = rows[0]
+  if (!profile || !Number.isInteger(profile.coins)) throw new Error('No se pudo cargar el monedero del jugador.')
+  return { profile, userId: session.user.id }
+}
+
+export async function fetchMarketplace(): Promise<CloudCard[]> {
+  return cloudFetch<CloudCard[]>('/rest/v1/marketplace_cards?select=id,created_by,card_data,image_path,price,is_active,created_at&is_active=eq.true&order=created_at.desc')
+}
+
+export async function fetchPlayerInventory(): Promise<CloudCard[]> {
+  const rows = await cloudFetch<Array<{ marketplace_cards: CloudCard | null }>>(
+    '/rest/v1/player_inventory?select=marketplace_cards(id,created_by,card_data,image_path,price,is_active,created_at)',
+  )
+  return rows.flatMap(row => row.marketplace_cards ? [row.marketplace_cards] : [])
+}
+
+export async function fetchPlayerDeck(): Promise<string[] | null> {
+  const session = await getSession()
+  const rows = await cloudFetch<Array<{ card_keys: unknown }>>(
+    `/rest/v1/player_decks?user_id=eq.${session.user.id}&select=card_keys`,
+    {},
+    session,
+  )
+  return Array.isArray(rows[0]?.card_keys) && rows[0].card_keys.every(key => typeof key === 'string') ? rows[0].card_keys : null
+}
+
+export function cloudCardImageUrl(path: string) {
+  return `${CLOUD_URL}/storage/v1/object/public/marketplace-cards/${path}`
+}
+
+export async function saveCloudDeck(cardKeys: string[]): Promise<void> {
+  const session = await getSession()
+  await cloudFetch('/rest/v1/player_decks?on_conflict=user_id', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify({ user_id: session.user.id, card_keys: cardKeys }),
+  }, session)
+}
+
+export async function buyCloudCard(cardId: string): Promise<CloudProfile> {
+  const rows = await cloudFetch<CloudProfile[]>('/rest/v1/rpc/purchase_marketplace_card', {
+    method: 'POST',
+    body: JSON.stringify({ requested_card_id: cardId }),
+  })
+  if (!rows[0]) throw new Error('La compra no devolvió el saldo actualizado.')
+  return rows[0]
+}
+
+export async function awardCloudCoins(amount: number): Promise<number> {
+  const rows = await cloudFetch<CloudProfile[]>('/rest/v1/rpc/award_player_coins', {
+    method: 'POST',
+    body: JSON.stringify({ amount_to_award: amount }),
+  })
+  if (!rows[0]) throw new Error('No se recibió el saldo actualizado tras la recompensa.')
+  return rows[0].coins
+}
+
+export async function publishCloudCard(card: Record<string, unknown>, image: File, price: number): Promise<CloudCard> {
+  const session = await getSession()
+  const imagePath = `${session.user.id}/${crypto.randomUUID()}.jpg`
+  const uploadResponse = await fetch(`${CLOUD_URL}/storage/v1/object/marketplace-cards/${imagePath}`, {
+    method: 'POST',
+    headers: {
+      apikey: CLOUD_KEY,
+      Authorization: `Bearer ${session.access_token}`,
+      'Content-Type': 'image/jpeg',
+      'x-upsert': 'false',
+    },
+    body: image,
+  })
+  if (!uploadResponse.ok) {
+    const body = await uploadResponse.text()
+    throw new Error(`No se pudo subir la imagen (HTTP ${uploadResponse.status}): ${body.slice(0, 240)}`)
+  }
+  const rows = await cloudFetch<CloudCard[]>('/rest/v1/marketplace_cards', {
+    method: 'POST',
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({ created_by: session.user.id, card_data: card, image_path: imagePath, price, is_active: true }),
+  }, session)
+  if (!rows[0]) throw new Error('La carta no quedó registrada en la tienda.')
+  return rows[0]
+}
