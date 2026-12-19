@@ -22,6 +22,9 @@ export default defineConfig({
   define: {
     __GAME_BUILD_ID__: JSON.stringify(buildId),
   },
+  preview: {
+    allowedHosts: ['75f7b46c-a50c-4cf3-a666-39904b78261f--4174.westus3.adcproxy.io'],
+  },
   build: {
     outDir: 'docs',
   },

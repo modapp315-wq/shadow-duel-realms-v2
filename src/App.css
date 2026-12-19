@@ -98,6 +98,14 @@
 .shop-card p { margin:0;color:#d1b478;font-size:10px;letter-spacing:1px; }
 .shop-card button { width:100%;height:40px;padding:0 8px;font-size:9px; }
 .shop-card button:disabled { opacity:.5;cursor:not-allowed; }
+.shop-card .listing-remove { color:#d5a39a;border-color:#80534d; }
+.store-listings,.base-card-admin { width:100%;margin-top:42px; }
+.base-card-form { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:20px;padding:18px;border:1px solid rgba(176,148,98,.24);background:rgba(13,15,22,.8); }
+.base-card-form label { display:grid;gap:6px;color:#c7b995;font-size:10px; }
+.base-card-form input,.base-card-form select,.base-card-form textarea { width:100%;min-width:0;padding:9px 10px;border:1px solid #46433c;background:#11131a;color:#eee9dc;font:inherit; }
+.base-card-form .base-card-wide { grid-column:1/-1; }
+.base-card-form-actions { grid-column:1/-1;display:flex;gap:10px; }
+.base-card-form-actions button { min-height:40px; }
 .store-upload-dialog { position:relative;width:min(480px,94vw);display:flex;flex-direction:column;gap:14px;padding:28px;border:1px solid #9c8052;background:linear-gradient(145deg,#22222c,#101117);box-shadow:0 24px 80px #000; }
 .store-upload-dialog>.card-lightbox-close { position:absolute;top:10px;right:10px; }
 .store-upload-dialog>.eyebrow { margin:0; }
@@ -446,7 +454,7 @@
   .card-action-effect { max-height:130px;text-align:left; }
   .card-action-buttons { justify-content:center; }
   .editor-store-entry { align-items:flex-start;flex-direction:column; }
-  .store-upload-dialog { padding:22px 18px; }
+  .store-upload-dialog { padding:22px 18px; }.base-card-form { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .duel-screen { grid-template-rows:auto minmax(520px,1fr) auto; }
   .duel-sidebar { padding:10px 12px; }
   .duel-board { min-height:520px;padding:8px 5px;grid-template-rows:38px minmax(38px,.45fr) minmax(120px,1fr) 32px minmax(120px,1fr) minmax(38px,.45fr) 38px; }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { awardCloudCoins, buyCloudCard, cloudCardImageUrl, cloudConfigured, fetchMarketplace, fetchPlayerDeck, fetchPlayerInventory, initializeCloudPlayer, publishCloudCard, saveCloudDeck, type CloudCard } from './cloud'
+import { awardCloudCoins, buyCloudCard, cloudCardImageUrl, cloudConfigured, fetchBaseCards, fetchMarketplace, fetchPlayerDeck, fetchPlayerInventory, fetchPlayerListings, initializeCloudPlayer, publishCloudCard, removeCloudBaseCard, removeCloudCardListing, saveCloudBaseCard, saveCloudDeck, updateCloudCard, type CloudBaseCard, type CloudCard } from './cloud'
 import './App.css'
 
 type CardType = 'normal' | 'effect' | 'fusion' | 'ritual' | 'synchro' | 'xyz' | 'link' | 'pendulum' | 'spell' | 'trap'
@@ -48,6 +48,12 @@ type CardDraft = {
 type CardLibrary = {
   cards: SavedCard[]
   error: string
+}
+
+type BaseCardEntry = {
+  id: number
+  card: Card
+  price: number
 }
 
 const CARD_TYPE_LABELS: Record<CardType, string> = {
@@ -237,7 +243,7 @@ function resizeCardArt(file: File): Promise<string> {
   })
 }
 
-function formatStoreCardImage(file: File): Promise<File> {
+function validateStoreCardImage(file: File): Promise<File> {
   return new Promise((resolve, reject) => {
     if (file.type !== 'image/jpeg') {
       reject(new Error('La carta debe estar en formato JPEG.'))
@@ -251,27 +257,7 @@ function formatStoreCardImage(file: File): Promise<File> {
     const image = new Image()
     image.onload = () => {
       URL.revokeObjectURL(objectUrl)
-      const canvas = document.createElement('canvas')
-      canvas.width = 1388
-      canvas.height = 2026
-      const context = canvas.getContext('2d')
-      if (!context) {
-        reject(new Error('No se pudo preparar la carta en este navegador.'))
-        return
-      }
-      context.fillStyle = '#fff'
-      context.fillRect(0, 0, canvas.width, canvas.height)
-      const scale = Math.min(canvas.width / image.naturalWidth, canvas.height / image.naturalHeight)
-      const width = image.naturalWidth * scale
-      const height = image.naturalHeight * scale
-      context.drawImage(image, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height)
-      canvas.toBlob(blob => {
-        if (!blob) {
-          reject(new Error('No se pudo convertir la imagen a JPEG.'))
-          return
-        }
-        resolve(new File([blob], `${file.name.replace(/\.jpe?g$/i, '')}.jpg`, { type: 'image/jpeg' }))
-      }, 'image/jpeg', 0.9)
+      resolve(file)
     }
     image.onerror = () => {
       URL.revokeObjectURL(objectUrl)
@@ -305,6 +291,11 @@ const SHOP_CARD_PRICES: Record<number, number> = {
   9: 80,
   10: 85,
 }
+const DEFAULT_BASE_CARDS: BaseCardEntry[] = CARD_POOL.map(card => ({
+  id: card.id,
+  card,
+  price: SHOP_CARD_PRICES[card.id],
+}))
 
 const CAMPAIGN = [
   { name: 'La Pradera Antigua', enemy: 'Kael', reward: 100, stars: 1, story: 'Kael fue una vez el guardián de los caminos del reino. Tras encontrar un sello antiguo, juró proteger la pradera incluso de quienes antes fueron sus aliados.' },
@@ -347,6 +338,43 @@ function cardFromCloud(entry: CloudCard): Card | null {
     spellSubtype: SPELL_SUBTYPE_KEYS.includes(raw.spellSubtype as SpellSubtype) ? raw.spellSubtype as SpellSubtype : undefined,
     trapSubtype: TRAP_SUBTYPE_KEYS.includes(raw.trapSubtype as TrapSubtype) ? raw.trapSubtype as TrapSubtype : undefined,
     artData: image,
+  }
+}
+
+function baseCardFromCloud(entry: CloudBaseCard): BaseCardEntry | null {
+  const raw = entry.card_data
+  if (
+    !Number.isInteger(entry.id)
+    || !Number.isInteger(entry.price)
+    || entry.price < 1
+    || typeof raw.name !== 'string'
+    || typeof raw.cardType !== 'string'
+    || !Object.hasOwn(CARD_TYPE_LABELS, raw.cardType)
+    || typeof raw.element !== 'string'
+    || typeof raw.effect !== 'string'
+    || typeof raw.glyph !== 'string'
+  ) return null
+
+  const cardType = raw.cardType as CardType
+  return {
+    id: entry.id,
+    price: entry.price,
+    card: {
+      id: entry.id,
+      name: raw.name,
+      cardType,
+      element: normalizeElement(raw.element),
+      atk: typeof raw.atk === 'number' && Number.isFinite(raw.atk) ? raw.atk : 0,
+      def: typeof raw.def === 'number' && Number.isFinite(raw.def) ? raw.def : 0,
+      effect: raw.effect,
+      glyph: raw.glyph,
+      level: typeof raw.level === 'number' && Number.isFinite(raw.level) ? raw.level : 1,
+      race: typeof raw.race === 'string' ? raw.race : undefined,
+      rarity: typeof raw.rarity === 'string' ? raw.rarity : undefined,
+      cardCode: typeof raw.cardCode === 'string' ? raw.cardCode : undefined,
+      spellSubtype: SPELL_SUBTYPE_KEYS.includes(raw.spellSubtype as SpellSubtype) ? raw.spellSubtype as SpellSubtype : undefined,
+      trapSubtype: TRAP_SUBTYPE_KEYS.includes(raw.trapSubtype as TrapSubtype) ? raw.trapSubtype as TrapSubtype : undefined,
+    },
   }
 }
 
@@ -444,6 +472,11 @@ function App() {
   const [storeImageFile, setStoreImageFile] = useState<File | null>(null)
   const [storeCardKey, setStoreCardKey] = useState('')
   const [storeCardPrice, setStoreCardPrice] = useState('100')
+  const [storeListingEdit, setStoreListingEdit] = useState<CloudCard | null>(null)
+  const [storeEditName, setStoreEditName] = useState('')
+  const [storeEditEffect, setStoreEditEffect] = useState('')
+  const [storeEditPrice, setStoreEditPrice] = useState('')
+  const [storeEditImage, setStoreEditImage] = useState<File | null>(null)
   const storeFileInput = useRef<HTMLInputElement>(null)
   const [shopOwnedKeys, setShopOwnedKeys] = useState(() => loadStoredList<number>('shadow-shop-owned', [], 'number'))
   const [selectedFieldCard, setSelectedFieldCard] = useState<DuelCard | null>(null)
@@ -454,7 +487,11 @@ function App() {
   const [cloudError, setCloudError] = useState('')
   const [cloudMarketplace, setCloudMarketplace] = useState<CloudCard[]>([])
   const [cloudInventory, setCloudInventory] = useState<CloudCard[]>([])
+  const [cloudListings, setCloudListings] = useState<CloudCard[]>([])
   const [cloudUserId, setCloudUserId] = useState('')
+  const [cloudIsAdmin, setCloudIsAdmin] = useState(false)
+  const [baseCards, setBaseCards] = useState<BaseCardEntry[]>(DEFAULT_BASE_CARDS)
+  const [baseCardEdit, setBaseCardEdit] = useState<{ id: number | null; card: Card; price: string } | null>(null)
   const [cardLibrary, setCardLibrary] = useState<CardLibrary>(loadCardLibrary)
   const savedCards = cardLibrary.cards
   const [selectedCard, setSelectedCard] = useState<SavedCard | null>(null)
@@ -464,13 +501,13 @@ function App() {
   const [editorNotice, setEditorNotice] = useState('')
 
   const cardCatalog = useMemo(() => [
-    ...CARD_POOL.map(card => ({ key: `base:${card.id}`, card })),
+    ...baseCards.map(({ id, card }) => ({ key: `base:${id}`, card })),
     ...savedCards.map(card => ({ key: `custom:${card.savedKey}`, card })),
     ...cloudInventory.flatMap(entry => {
       const card = cardFromCloud(entry)
       return card ? [{ key: `cloud:${entry.id}`, card }] : []
     }),
-  ], [savedCards, cloudInventory])
+  ], [baseCards, savedCards, cloudInventory])
   const activeDeckEntries = cardCatalog.filter(entry => activeDeckKeys.includes(entry.key))
   const activeDeckCards = activeDeckEntries.map(entry => entry.card)
   useEffect(() => {
@@ -478,18 +515,23 @@ function App() {
     let active = true
     async function loadCloudData() {
       try {
-        const { profile, userId } = await initializeCloudPlayer()
-        const [marketplace, inventory, cloudDeck] = await Promise.all([
+        const { profile, userId, isAdmin } = await initializeCloudPlayer()
+        const [marketplace, inventory, cloudDeck, baseRows, listings] = await Promise.all([
           fetchMarketplace(),
           fetchPlayerInventory(),
           fetchPlayerDeck(),
+          fetchBaseCards(),
+          fetchPlayerListings(userId),
         ])
         if (!active) return
         setCloudUserId(userId)
+        setCloudIsAdmin(isAdmin)
         setCoins(profile.coins)
         localStorage.setItem('shadow-coins', String(profile.coins))
         setCloudMarketplace(marketplace)
         setCloudInventory(inventory)
+        setCloudListings(listings)
+        setBaseCards(baseRows.map(baseCardFromCloud).filter((entry): entry is BaseCardEntry => entry !== null))
         if (cloudDeck) setActiveDeckKeys(cloudDeck)
         setCloudStatus('ready')
         setCloudError('')
@@ -516,15 +558,17 @@ function App() {
   }
 
   async function saveDeck() {
-    if (activeDeckKeys.length === 0) {
+    const validKeys = activeDeckEntries.map(entry => entry.key)
+    if (validKeys.length === 0) {
       setDeckNotice('Agrega al menos una carta antes de guardar tu Deck.')
       return
     }
     try {
-      if (cloudStatus === 'ready') await saveCloudDeck(activeDeckKeys)
-      localStorage.setItem(DECK_STORAGE_KEY, JSON.stringify(activeDeckKeys))
+      if (cloudStatus === 'ready') await saveCloudDeck(validKeys)
+      setActiveDeckKeys(validKeys)
+      localStorage.setItem(DECK_STORAGE_KEY, JSON.stringify(validKeys))
       setDeckNotice(cloudStatus === 'ready'
-        ? `Deck guardado en la nube con ${activeDeckKeys.length} cartas.`
+        ? `Deck guardado en la nube con ${validKeys.length} cartas.`
         : `Deck guardado solo en este navegador; conecta la base de datos para compartirlo.`)
     } catch (error) {
       console.error('No se pudo guardar el Deck.', error)
@@ -546,7 +590,7 @@ function App() {
       setStoreNotice('Las compras compartidas se realizan con cartas publicadas por jugadores en este catálogo.')
       return
     }
-    const price = SHOP_CARD_PRICES[card.id]
+    const price = baseCards.find(entry => entry.id === card.id)?.price ?? SHOP_CARD_PRICES[card.id]
     if (!price || shopOwnedKeys.includes(card.id)) return
     if (coins < price) {
       setStoreNotice(`Necesitas ${price - coins} monedas más para comprar ${card.name}.`)
@@ -607,7 +651,7 @@ function App() {
       return
     }
     try {
-      const image = await formatStoreCardImage(storeImageFile)
+      const image = await validateStoreCardImage(storeImageFile)
       const { artData: _artData, ...metadata } = selected.card
       const listing = await publishCloudCard(metadata, image, price)
       setCloudMarketplace(current => [listing, ...current])
@@ -618,6 +662,98 @@ function App() {
     } catch (error) {
       console.error('No se pudo publicar la carta en la tienda.', error)
       setStoreNotice(error instanceof Error ? error.message : 'No se pudo publicar la carta.')
+    }
+  }
+
+  function openStoreListingEdit(item: CloudCard) {
+    setStoreListingEdit(item)
+    setStoreEditName(String(item.card_data.name ?? ''))
+    setStoreEditEffect(String(item.card_data.effect ?? ''))
+    setStoreEditPrice(String(item.price))
+    setStoreEditImage(null)
+  }
+
+  async function saveStoreListingEdit() {
+    if (!storeListingEdit) return
+    const name = storeEditName.trim()
+    const effect = storeEditEffect.trim()
+    const price = Number(storeEditPrice)
+    if (!name || !effect || !Number.isInteger(price) || price < 1) {
+      setStoreNotice('Completa el nombre, el efecto y un precio entero mayor que cero.')
+      return
+    }
+    try {
+      const updated = await updateCloudCard(
+        storeListingEdit,
+        { ...storeListingEdit.card_data, name, effect },
+        storeEditImage,
+        price,
+      )
+      setCloudListings(current => current.map(item => item.id === updated.id ? updated : item))
+      setCloudMarketplace(current => current.map(item => item.id === updated.id ? updated : item))
+      setStoreListingEdit(null)
+      setStoreEditImage(null)
+      setStoreNotice(`${name} se actualizó en la tienda.`)
+    } catch (error) {
+      console.error('No se pudo actualizar la publicación.', error)
+      setStoreNotice(error instanceof Error ? error.message : 'No se pudo actualizar la publicación.')
+    }
+  }
+
+  async function retireStoreListing(item: CloudCard) {
+    if (!window.confirm(`¿Retirar "${String(item.card_data.name ?? 'esta carta')}" de la tienda? Las copias ya compradas se conservarán.`)) return
+    try {
+      await removeCloudCardListing(item.id)
+      setCloudListings(current => current.map(listing => listing.id === item.id ? { ...listing, is_active: false } : listing))
+      setCloudMarketplace(current => current.filter(listing => listing.id !== item.id))
+      setStoreNotice('La publicación se retiró de la tienda; las copias compradas se conservaron.')
+    } catch (error) {
+      console.error('No se pudo retirar la publicación.', error)
+      setStoreNotice(error instanceof Error ? error.message : 'No se pudo retirar la publicación.')
+    }
+  }
+
+  async function saveBaseCardEdit() {
+    if (!baseCardEdit || !cloudIsAdmin) return
+    const card = { ...baseCardEdit.card, name: baseCardEdit.card.name.trim(), effect: baseCardEdit.card.effect.trim() }
+    const price = Number(baseCardEdit.price)
+    if (!card.name || !card.effect || !Number.isInteger(price) || price < 1) {
+      setStoreNotice('Completa el nombre, el efecto y un precio entero mayor que cero.')
+      return
+    }
+    try {
+      const saved = await saveCloudBaseCard(baseCardEdit.id, card, price)
+      const entry = baseCardFromCloud(saved)
+      if (!entry) throw new Error('La base de datos devolvió una carta base no válida.')
+      setBaseCards(current => [...current.filter(existing => existing.id !== entry.id), entry].sort((a, b) => a.id - b.id))
+      setBaseCardEdit(null)
+      setStoreNotice(`${entry.card.name} se guardó en el catálogo global.`)
+    } catch (error) {
+      console.error('No se pudo guardar la carta base.', error)
+      setStoreNotice(error instanceof Error ? error.message : 'No se pudo guardar la carta base.')
+    }
+  }
+
+  async function retireBaseCard(entry: BaseCardEntry) {
+    if (!cloudIsAdmin || !window.confirm(`¿Retirar "${entry.card.name}" de la tienda, los duelos y los mazos?`)) return
+    try {
+      await removeCloudBaseCard(entry.id)
+      setBaseCards(current => current.filter(card => card.id !== entry.id))
+      const nextDeckKeys = activeDeckKeys.filter(key => key !== `base:${entry.id}`)
+      setActiveDeckKeys(nextDeckKeys)
+      localStorage.setItem(DECK_STORAGE_KEY, JSON.stringify(nextDeckKeys))
+      if (cloudStatus === 'ready') {
+        try {
+          await saveCloudDeck(nextDeckKeys)
+        } catch (error) {
+          console.error('No se pudo sincronizar el mazo tras retirar una carta base.', error)
+          setDeckNotice(error instanceof Error ? error.message : 'No se pudo sincronizar el mazo.')
+        }
+      }
+      setStoreNotice(`${entry.card.name} se retiró del catálogo global.`)
+    } catch (error) {
+      console.error('No se pudo retirar la carta base.', error)
+      setStoreNotice(error instanceof Error ? error.message : 'No se pudo retirar la carta base.')
     }
   }
 
@@ -829,7 +965,7 @@ function App() {
     setPlayerHand(deck.slice(0, 5))
     setPlayerTurnNumber(1)
     setTotalTurnCount(1)
-    const enemyDeck = makeDeck(2)
+    const enemyDeck = makeDeck(2, baseCards.map(entry => entry.card))
     setEnemyHand(enemyDeck.slice(0, 5))
     setPlayerField([])
     setEnemyField([])
@@ -1162,10 +1298,10 @@ function App() {
                     startDuel(selected)
                   }} type="button">DUELO</button>
                 </div>
-                <div className="rival-best-card">
+                {baseCards.length > 0 && <div className="rival-best-card">
                   <p className="eyebrow">MEJOR CARTA</p>
-                  <CardView card={CARD_POOL.filter(card => isMonsterType(card.cardType))[campaignSelection]} fullSize />
-                </div>
+                  <CardView card={baseCards.filter(entry => isMonsterType(entry.card.cardType))[campaignSelection]?.card ?? baseCards[0].card} fullSize />
+                </div>}
               </section>
             </div>
           )}
@@ -1205,10 +1341,10 @@ function App() {
                     startDuel(selected)
                   }} type="button">DUELO</button>
                 </div>
-                <div className="rival-best-card">
+                {baseCards.length > 0 && <div className="rival-best-card">
                   <p className="eyebrow">MEJOR CARTA</p>
-                  <CardView card={CARD_POOL.filter(card => isMonsterType(card.cardType))[duelNowSelection]} fullSize />
-                </div>
+                  <CardView card={baseCards.filter(entry => isMonsterType(entry.card.cardType))[duelNowSelection]?.card ?? baseCards[0].card} fullSize />
+                </div>}
               </section>
             </div>
           )}
@@ -1225,15 +1361,14 @@ function App() {
           {cloudStatus === 'unconfigured' && <p className="store-notice">La tienda compartida necesita configurar Supabase; las cartas iniciales se pueden comprar en este navegador.</p>}
           {cloudStatus === 'error' && <p className="store-notice" role="alert">No se pudo conectar con la tienda compartida: {cloudError}</p>}
           <div className="shop-grid">
-            {CARD_POOL.map(card => {
-              const owned = shopOwnedKeys.includes(card.id)
-              const price = SHOP_CARD_PRICES[card.id]
-              return <article className="shop-card" key={card.id}>
+            {baseCards.map(({ id, card, price }) => {
+              const owned = shopOwnedKeys.includes(id)
+              return <article className="shop-card" key={id}>
                 <CardView card={card} compact />
                 <h3>{card.name}</h3>
                 <p>{owned ? 'COMPRADA' : `${price} MONEDAS`}</p>
                 <button className="secondary-button" type="button" disabled={owned || cloudStatus === 'ready'} onClick={() => purchaseShopCard(card)}>
-                  {owned ? 'EN TU BIBLIOTECA' : cloudStatus === 'ready' ? 'SOLO LOCAL' : 'COMPRAR'}
+                  {owned ? 'EN TU BIBLIOTECA' : cloudStatus === 'ready' ? 'DISPONIBLE EN CATÁLOGO' : 'COMPRAR'}
                 </button>
               </article>
             })}
@@ -1248,9 +1383,76 @@ function App() {
                 <button className="secondary-button" type="button" disabled={owned || cloudStatus !== 'ready'} onClick={() => void purchaseCloudShopCard(item)}>
                   {owned ? 'EN TU BIBLIOTECA' : 'COMPRAR'}
                 </button>
+                {cloudIsAdmin && <button className="secondary-button" type="button" onClick={() => openStoreListingEdit(item)}>EDITAR CARTA</button>}
               </article>
             })}
           </div>
+          {cloudStatus === 'ready' && (
+            <section className="saved-cards store-listings">
+              <div className="saved-heading"><div><p className="eyebrow">TUS PUBLICACIONES</p><h3>Cartas en la tienda <span>{cloudListings.length}</span></h3></div></div>
+              {cloudListings.length === 0
+                ? <p className="empty-collection">Todavía no has publicado cartas en la tienda.</p>
+                : <div className="shop-grid">
+                  {cloudListings.map(item => {
+                    const card = cardFromCloud(item)
+                    return <article className="shop-card" key={item.id}>
+                      {card && <CardView card={card} compact />}
+                      <h3>{String(item.card_data.name ?? 'Carta')}</h3>
+                      <p>{item.is_active ? `${item.price} MONEDAS · PUBLICADA` : 'PUBLICACIÓN RETIRADA'}</p>
+                      <button className="secondary-button" type="button" onClick={() => openStoreListingEdit(item)}>EDITAR</button>
+                      {item.is_active && <button className="secondary-button listing-remove" type="button" onClick={() => void retireStoreListing(item)}>RETIRAR DE TIENDA</button>}
+                    </article>
+                  })}
+                </div>}
+            </section>
+          )}
+          {cloudIsAdmin && (
+            <section className="saved-cards base-card-admin">
+              <div className="saved-heading">
+                <div><p className="eyebrow">ADMINISTRACIÓN GLOBAL</p><h3>Cartas base <span>{baseCards.length}</span></h3></div>
+                <button className="secondary-button" type="button" onClick={() => setBaseCardEdit({
+                  id: null,
+                  card: { id: 0, name: '', cardType: 'normal', element: 'Luz', atk: 1000, def: 1000, level: 4, race: 'Guardián', glyph: '✦', effect: '' },
+                  price: '100',
+                })}>AÑADIR CARTA BASE</button>
+              </div>
+              {baseCardEdit && (
+                <form className="base-card-form" onSubmit={event => { event.preventDefault(); void saveBaseCardEdit() }}>
+                  <label>Nombre<input maxLength={36} required value={baseCardEdit.card.name} onChange={event => setBaseCardEdit(current => current && ({ ...current, card: { ...current.card, name: event.target.value } }))} /></label>
+                  <label>Tipo
+                    <select value={baseCardEdit.card.cardType} onChange={event => setBaseCardEdit(current => current && ({ ...current, card: { ...current.card, cardType: event.target.value as CardType } }))}>
+                      {(Object.keys(CARD_TYPE_LABELS) as CardType[]).map(type => <option value={type} key={type}>{CARD_TYPE_LABELS[type]}</option>)}
+                    </select>
+                  </label>
+                  <label>Atributo
+                    <select value={baseCardEdit.card.element} onChange={event => setBaseCardEdit(current => current && ({ ...current, card: { ...current.card, element: event.target.value as Element } }))}>
+                      {CARD_ELEMENTS.map(element => <option value={element} key={element}>{element}</option>)}
+                    </select>
+                  </label>
+                  <label>ATQ<input type="number" min="0" max="99999" value={baseCardEdit.card.atk} onChange={event => setBaseCardEdit(current => current && ({ ...current, card: { ...current.card, atk: Number(event.target.value) } }))} /></label>
+                  <label>DEF<input type="number" min="0" max="99999" value={baseCardEdit.card.def} onChange={event => setBaseCardEdit(current => current && ({ ...current, card: { ...current.card, def: Number(event.target.value) } }))} /></label>
+                  <label>Nivel<input type="number" min="1" max="12" value={baseCardEdit.card.level ?? 1} onChange={event => setBaseCardEdit(current => current && ({ ...current, card: { ...current.card, level: Number(event.target.value) } }))} /></label>
+                  <label>Tipo de criatura<input value={baseCardEdit.card.race ?? ''} onChange={event => setBaseCardEdit(current => current && ({ ...current, card: { ...current.card, race: event.target.value } }))} /></label>
+                  <label>Glifo<input maxLength={3} value={baseCardEdit.card.glyph} onChange={event => setBaseCardEdit(current => current && ({ ...current, card: { ...current.card, glyph: event.target.value } }))} /></label>
+                  <label>Precio en monedas<input type="number" min="1" step="1" required value={baseCardEdit.price} onChange={event => setBaseCardEdit(current => current && ({ ...current, price: event.target.value }))} /></label>
+                  <label className="base-card-wide">Efecto / descripción<textarea rows={3} required value={baseCardEdit.card.effect} onChange={event => setBaseCardEdit(current => current && ({ ...current, card: { ...current.card, effect: event.target.value } }))} /></label>
+                  <div className="base-card-form-actions">
+                    <button className="primary-button" type="submit">GUARDAR CARTA BASE</button>
+                    <button className="secondary-button" type="button" onClick={() => setBaseCardEdit(null)}>CANCELAR</button>
+                  </div>
+                </form>
+              )}
+              {baseCards.length > 0 && <div className="shop-grid">
+                {baseCards.map(entry => <article className="shop-card" key={entry.id}>
+                  <CardView card={entry.card} compact />
+                  <h3>{entry.card.name}</h3>
+                  <p>{entry.price} MONEDAS</p>
+                  <button className="secondary-button" type="button" onClick={() => setBaseCardEdit({ id: entry.id, card: { ...entry.card }, price: String(entry.price) })}>EDITAR BASE</button>
+                  <button className="secondary-button listing-remove" type="button" onClick={() => void retireBaseCard(entry)}>RETIRAR BASE</button>
+                </article>)}
+              </div>}
+            </section>
+          )}
           {storeUploadOpen && (
             <div className="summon-overlay" onClick={event => {
               if (event.target === event.currentTarget) setStoreUploadOpen(false)
@@ -1267,7 +1469,7 @@ function App() {
                 </label>
                 <label>Imagen JPEG
                   <input ref={storeFileInput} type="file" accept="image/jpeg,.jpg,.jpeg" onChange={event => setStoreImageFile(event.currentTarget.files?.[0] ?? null)} />
-                  <small>Se ajustará automáticamente a 1388 × 2026 px.</small>
+                  <small>Se conservarán el formato y las dimensiones originales (máximo 15 MB).</small>
                 </label>
                 <label>Precio en monedas
                   <input type="number" min="1" step="1" value={storeCardPrice} onChange={event => setStoreCardPrice(event.target.value)} />
@@ -1276,6 +1478,25 @@ function App() {
                 <button className="primary-button" type="button" disabled={cloudStatus !== 'ready'} onClick={() => void uploadCardToStore()}>PUBLICAR CARTA</button>
                 {storeNotice && <p className="store-notice" role="status">{storeNotice}</p>}
                 {cloudStatus !== 'ready' && <small>La publicación compartida requiere una conexión configurada con Supabase.</small>}
+              </section>
+            </div>
+          )}
+          {storeListingEdit && (
+            <div className="summon-overlay" onClick={event => {
+              if (event.target === event.currentTarget) setStoreListingEdit(null)
+            }}>
+              <section className="store-upload-dialog" role="dialog" aria-modal="true" aria-labelledby="store-edit-title">
+                <button className="card-lightbox-close" type="button" onClick={() => setStoreListingEdit(null)} aria-label="Cerrar">×</button>
+                <p className="eyebrow">ADMINISTRAR PUBLICACIÓN</p>
+                <h2 id="store-edit-title">Editar carta publicada</h2>
+                <label>Nombre<input maxLength={36} value={storeEditName} onChange={event => setStoreEditName(event.target.value)} /></label>
+                <label>Efecto / descripción<textarea rows={4} value={storeEditEffect} onChange={event => setStoreEditEffect(event.target.value)} /></label>
+                <label>Precio en monedas<input type="number" min="1" step="1" value={storeEditPrice} onChange={event => setStoreEditPrice(event.target.value)} /></label>
+                <label>Reemplazar imagen JPEG (opcional)
+                  <input type="file" accept="image/jpeg,.jpg,.jpeg" onChange={event => setStoreEditImage(event.currentTarget.files?.[0] ?? null)} />
+                  <small>Se conservarán las dimensiones originales.</small>
+                </label>
+                <button className="primary-button" type="button" onClick={() => void saveStoreListingEdit()}>GUARDAR CAMBIOS</button>
               </section>
             </div>
           )}
@@ -1294,7 +1515,7 @@ function App() {
           {deckNotice && <p className="deck-notice" role="status">{deckNotice}</p>}
           <div className="deck-columns">
             <section className="deck-column">
-              <h3>Deck activo <span>{activeDeckKeys.length}</span></h3>
+              <h3>Deck activo <span>{activeDeckCards.length}</span></h3>
               <p>Cartas que usarás en tus próximos duelos.</p>
               {activeDeckCards.length === 0
                 ? <p className="empty-collection">Tu Deck está vacío. Agrega cartas desde La Biblioteca.</p>

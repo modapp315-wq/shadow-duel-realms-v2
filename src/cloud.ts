@@ -8,6 +8,13 @@ export type CloudCard = {
   created_at: string
 }
 
+export type CloudBaseCard = {
+  id: number
+  card_data: Record<string, unknown>
+  price: number
+  is_active: boolean
+}
+
 export type CloudProfile = {
   user_id: string
   coins: number
@@ -17,7 +24,7 @@ type CloudSession = {
   access_token: string
   refresh_token?: string
   expires_at?: number
-  user: { id: string }
+  user: { id: string; app_metadata?: Record<string, unknown> }
 }
 
 const CLOUD_URL = import.meta.env.VITE_SUPABASE_URL?.replace(/\/+$/, '') ?? ''
@@ -84,7 +91,7 @@ if (!body) return undefined as T
 return JSON.parse(body) as T
 }
 
-export async function initializeCloudPlayer(): Promise<{ profile: CloudProfile; userId: string }> {
+export async function initializeCloudPlayer(): Promise<{ profile: CloudProfile; userId: string; isAdmin: boolean }> {
   const session = await getSession()
   await cloudFetch('/rest/v1/player_profiles?on_conflict=user_id', {
     method: 'POST',
@@ -94,11 +101,19 @@ export async function initializeCloudPlayer(): Promise<{ profile: CloudProfile; 
   const rows = await cloudFetch<CloudProfile[]>(`/rest/v1/player_profiles?user_id=eq.${session.user.id}&select=user_id,coins`, {}, session)
   const profile = rows[0]
   if (!profile || !Number.isInteger(profile.coins)) throw new Error('No se pudo cargar el monedero del jugador.')
-  return { profile, userId: session.user.id }
+  return { profile, userId: session.user.id, isAdmin: session.user.app_metadata?.role === 'admin' }
 }
 
 export async function fetchMarketplace(): Promise<CloudCard[]> {
   return cloudFetch<CloudCard[]>('/rest/v1/marketplace_cards?select=id,created_by,card_data,image_path,price,is_active,created_at&is_active=eq.true&order=created_at.desc')
+}
+
+export async function fetchPlayerListings(userId: string): Promise<CloudCard[]> {
+  return cloudFetch<CloudCard[]>(`/rest/v1/marketplace_cards?select=id,created_by,card_data,image_path,price,is_active,created_at&created_by=eq.${userId}&order=created_at.desc`)
+}
+
+export async function fetchBaseCards(): Promise<CloudBaseCard[]> {
+  return cloudFetch<CloudBaseCard[]>('/rest/v1/base_cards?select=id,card_data,price,is_active&is_active=eq.true&order=id.asc')
 }
 
 export async function fetchPlayerInventory(): Promise<CloudCard[]> {
@@ -151,21 +166,7 @@ export async function awardCloudCoins(amount: number): Promise<number> {
 
 export async function publishCloudCard(card: Record<string, unknown>, image: File, price: number): Promise<CloudCard> {
   const session = await getSession()
-  const imagePath = `${session.user.id}/${crypto.randomUUID()}.jpg`
-  const uploadResponse = await fetch(`${CLOUD_URL}/storage/v1/object/marketplace-cards/${imagePath}`, {
-    method: 'POST',
-    headers: {
-      apikey: CLOUD_KEY,
-      Authorization: `Bearer ${session.access_token}`,
-      'Content-Type': 'image/jpeg',
-      'x-upsert': 'false',
-    },
-    body: image,
-  })
-  if (!uploadResponse.ok) {
-    const body = await uploadResponse.text()
-    throw new Error(`No se pudo subir la imagen (HTTP ${uploadResponse.status}): ${body.slice(0, 240)}`)
-  }
+  const imagePath = await uploadCardImage(session, image)
   const rows = await cloudFetch<CloudCard[]>('/rest/v1/marketplace_cards', {
     method: 'POST',
     headers: { Prefer: 'return=representation' },
@@ -173,4 +174,65 @@ export async function publishCloudCard(card: Record<string, unknown>, image: Fil
   }, session)
   if (!rows[0]) throw new Error('La carta no quedó registrada en la tienda.')
   return rows[0]
+}
+
+export async function updateCloudCard(item: CloudCard, card: Record<string, unknown>, image: File | null, price: number): Promise<CloudCard> {
+  const session = await getSession()
+  const imagePath = image ? await uploadCardImage(session, image, item.image_path) : item.image_path
+  const rows = await cloudFetch<CloudCard[]>(`/rest/v1/marketplace_cards?id=eq.${item.id}`, {
+    method: 'PATCH',
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({ card_data: card, image_path: imagePath, price }),
+  }, session)
+  if (!rows[0]) throw new Error('La publicación no se pudo actualizar.')
+  return rows[0]
+}
+
+export async function removeCloudCardListing(cardId: string): Promise<void> {
+  const rows = await cloudFetch<CloudCard[]>(`/rest/v1/marketplace_cards?id=eq.${cardId}`, {
+    method: 'PATCH',
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({ is_active: false }),
+  })
+  if (!rows[0]) throw new Error('No se pudo retirar la publicación.')
+}
+
+export async function saveCloudBaseCard(id: number | null, card: Record<string, unknown>, price: number): Promise<CloudBaseCard> {
+  const path = id === null ? '/rest/v1/base_cards' : `/rest/v1/base_cards?id=eq.${id}`
+  const method = id === null ? 'POST' : 'PATCH'
+  const rows = await cloudFetch<CloudBaseCard[]>(path, {
+    method,
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({ card_data: card, price, is_active: true }),
+  })
+  if (!rows[0]) throw new Error('La carta base no se pudo guardar.')
+  return rows[0]
+}
+
+export async function removeCloudBaseCard(id: number): Promise<void> {
+  const rows = await cloudFetch<CloudBaseCard[]>(`/rest/v1/base_cards?id=eq.${id}`, {
+    method: 'PATCH',
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({ is_active: false }),
+  })
+  if (!rows[0]) throw new Error('No se pudo retirar la carta base.')
+}
+
+async function uploadCardImage(session: CloudSession, image: File, existingPath?: string): Promise<string> {
+  const imagePath = existingPath ?? `${session.user.id}/${crypto.randomUUID()}.jpg`
+  const uploadResponse = await fetch(`${CLOUD_URL}/storage/v1/object/marketplace-cards/${imagePath}`, {
+    method: 'POST',
+    headers: {
+      apikey: CLOUD_KEY,
+      Authorization: `Bearer ${session.access_token}`,
+      'Content-Type': 'image/jpeg',
+      'x-upsert': existingPath ? 'true' : 'false',
+    },
+    body: image,
+  })
+  if (!uploadResponse.ok) {
+    const body = await uploadResponse.text()
+    throw new Error(`No se pudo subir la imagen (HTTP ${uploadResponse.status}): ${body.slice(0, 240)}`)
+  }
+  return imagePath
 }
